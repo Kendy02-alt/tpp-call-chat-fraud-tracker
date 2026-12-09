@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CONFIG } from './config';
-import { AuthError, getValues, loadSession, readProofs, signIn, signOut, type Proof, type Session } from './google';
+import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
   allList, daily, fmtPH, freshness, isNew, isStale, needList, parseTracker, shiftDay, summary, todayPH,
   type DateRange, type ListFilter, type Order,
@@ -27,6 +27,9 @@ type Load = { status: 'idle' | 'loading' | 'ok' | 'error'; message?: string; at?
 export default function App() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const [signErr, setSignErr] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [nameInput, setNameInput] = useState(() => loadSession()?.name || '');
+  const [checking, setChecking] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [proofs, setProofs] = useState<Proof[]>([]);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
@@ -38,25 +41,27 @@ export default function App() {
   const [, setTick] = useState(0);
 
   const handleErr = useCallback((e: unknown, set: (l: Load) => void) => {
-    if (e instanceof AuthError) { signOut(null); setSession(null); setSignErr(e.message); }
+    if (e instanceof PinError) { saveSession(null); setSession(null); setSignErr('Your PIN no longer works. Enter the current PIN.'); }
     set({ status: 'error', message: (e as Error).message });
   }, []);
 
   const refreshProofs = useCallback(async (s: Session) => {
     setProofLoad((l) => ({ ...l, status: 'loading' }));
-    try { const r = await readProofs(s); setProofs(r.proofs); setProofLoad({ status: 'ok', at: Date.now() }); }
+    try { const r = await fetchProofs(s.pin); setProofs(r.proofs); setProofLoad({ status: 'ok', at: Date.now() }); }
     catch (e) { handleErr(e, setProofLoad); }
   }, [handleErr]);
 
   const refresh = useCallback(async (s: Session) => {
     setLoad((l) => ({ ...l, status: 'loading' }));
     try {
-      const values = await getValues(s, CONFIG.tracker.spreadsheetId, CONFIG.tracker.range);
-      setOrders(parseTracker(values));
+      const r = await fetchData(s.pin);
+      setOrders(parseTracker(r.tracker));
+      setProofs(r.proofs);
       setLoad({ status: 'ok', at: Date.now() });
+      setProofLoad({ status: 'ok', at: Date.now() });
+      if (r.role !== s.role) { const next = { ...s, role: r.role }; saveSession(next); setSession(next); }
     } catch (e) { handleErr(e, setLoad); }
-    refreshProofs(s);
-  }, [handleErr, refreshProofs]);
+  }, [handleErr]);
 
   useEffect(() => {
     if (!session) return;
@@ -66,9 +71,25 @@ export default function App() {
     return () => { clearInterval(t); clearInterval(clock); };
   }, [session, refresh]);
 
-  const doSignIn = async () => {
-    setSignErr('');
-    try { setSession(await signIn('select_account')); } catch (e) { setSignErr((e as Error).message); }
+  const doSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const pin = pinInput.trim().toUpperCase();
+    const name = nameInput.trim();
+    if (!name) return setSignErr('Enter your name. It is saved with any proof you add.');
+    if (!pin) return setSignErr('Enter the PIN.');
+    setSignErr(''); setChecking(true);
+    try {
+      const r = await fetchData(pin);
+      const s: Session = { pin, role: r.role, name };
+      saveSession(s);
+      setOrders(parseTracker(r.tracker));
+      setProofs(r.proofs);
+      setLoad({ status: 'ok', at: Date.now() });
+      setProofLoad({ status: 'ok', at: Date.now() });
+      setSession(s);
+      setPinInput('');
+    } catch (err) { setSignErr((err as Error).message); }
+    finally { setChecking(false); }
   };
 
   const proofsByOrder = useMemo(() => {
@@ -87,20 +108,23 @@ export default function App() {
   const ready = load.status === 'ok' || (load.status === 'loading' && orders.length > 0);
   const n = (v: number) => (ready ? fmtNum(v) : '—');
 
-  if (!CONFIG.googleClientId) return <Setup />;
+  if (!CONFIG.scriptUrl) return <Setup />;
   if (!session) {
     return (
       <div className="page signin">
         <Header />
-        <div className="panel narrow">
-          <h2>Sign in to view the tracker</h2>
-          <p>The tracker reads the Order Control Monitoring System Google Sheet with your own Google account. Use an account that has access to the sheet.</p>
-          <button type="button" className="btn primary" onClick={doSignIn}>Sign in with Google</button>
+        <form className="panel narrow form" onSubmit={doSignIn}>
+          <h2>Enter the tracker PIN</h2>
+          <p className="note">Ask the Order Control team for the PIN. The viewer PIN shows the tracker and proof. The editor PIN can also add and remove proof.</p>
+          <label className="field">Your name<input type="text" value={nameInput} maxLength={60} autoComplete="name" onChange={(e) => setNameInput(e.target.value)} placeholder="e.g. Kennedy" /></label>
+          <label className="field">PIN<input type="password" value={pinInput} autoComplete="current-password" onChange={(e) => setPinInput(e.target.value)} /></label>
+          <div className="toolbar"><button type="submit" className="btn primary" disabled={checking}>{checking ? 'Checking…' : 'Open tracker'}</button></div>
           {signErr && <p className="err">{signErr}</p>}
-        </div>
+        </form>
       </div>
     );
   }
+  const canEdit = session.role === 'edit';
 
   const activeRange = Object.entries(RANGES).find(([, r]) => { const g = r.get(); return g.from === range.from && g.to === range.to; })?.[0];
 
@@ -108,9 +132,9 @@ export default function App() {
     <div className="page">
       <Header>
         <div className="who">
-          <span>{session.name || session.email}</span>
+          <span>{session.name} · {canEdit ? 'Editor' : 'Viewer'}</span>
           <button type="button" className="btn" onClick={() => refresh(session)} disabled={load.status === 'loading'}>{load.status === 'loading' ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" className="btn" onClick={() => { signOut(session); setSession(null); setOrders([]); setProofs([]); }}>Sign out</button>
+          <button type="button" className="btn" onClick={() => { saveSession(null); setSession(null); setOrders([]); setProofs([]); setLoad({ status: 'idle' }); }}>Sign out</button>
         </div>
       </Header>
 
@@ -175,7 +199,7 @@ export default function App() {
                   <td>{o.next_action}</td>
                   <td className="nowrap">{o.status_checked || '—'}</td>
                   <td>{o.verified_by || '—'}</td>
-                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
                 </tr>
               ))}
             </tbody>
@@ -238,7 +262,7 @@ export default function App() {
                   <td className="nowrap">{o.call_date || '—'}</td>
                   <td>{o.next_action}</td>
                   <td>{o.verified_by || '—'}</td>
-                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
                   <td className="nowrap">{o.status_checked || '—'}</td>
                   <td className="remarks">{o.remarks}</td>
                 </tr>
@@ -251,11 +275,11 @@ export default function App() {
       <details className="notes">
         <summary>How these numbers are worked out</summary>
         <ul>
-          <li>Source: the <a href={CONFIG.tracker.sheetUrl} target="_blank" rel="noopener noreferrer">Chat_Call_Tracker tab</a> of the Order Control Monitoring System Google Sheet, read live with your Google account.</li>
+          <li>Source: the Chat_Call_Tracker tab of the Order Control Monitoring System Google Sheet, read live through the tracker's Apps Script.</li>
           <li>Open order: TikTok status is Awaiting shipment, Awaiting collection or Unpaid.</li>
           <li>Need a call now: open orders whose next action is a call (never called, or called with no answer yet).</li>
           <li>Updated / Not updated: based on the newest "Status Checked On" time. It turns to Not updated when that is older than {CONFIG.staleHours} hours.</li>
-          <li>Proof: files are saved in the <a href={CONFIG.proofFolderUrl} target="_blank" rel="noopener noreferrer">proof folder</a> on Google Drive, and each one is logged in the <a href={CONFIG.proofs.sheetUrl} target="_blank" rel="noopener noreferrer">{CONFIG.proofs.tab} tab</a>.</li>
+          <li>Proof: everything added here is saved in the BTY workbook ({CONFIG.proofs.tab} tab), with files in the proof folder on Google Drive.</li>
           <li>The date filter uses each order's creation date (Philippine time).</li>
         </ul>
       </details>
@@ -298,14 +322,8 @@ function Setup() {
     <div className="page">
       <Header />
       <div className="panel narrow">
-        <h2>One setup step left: connect Google sign-in</h2>
-        <ol>
-          <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and create a project (or pick one).</li>
-          <li>Under APIs &amp; Services, enable the <b>Google Sheets API</b> and <b>Google Drive API</b>.</li>
-          <li>Set up the OAuth consent screen and add the people who will use the tracker as test users, or publish it.</li>
-          <li>Create Credentials → OAuth client ID → Web application, with Authorized JavaScript origin <code>https://kendy02-alt.github.io</code>.</li>
-          <li>Paste the client ID into <code>app/src/config.ts</code> (<code>googleClientId</code>) on GitHub and commit to main. The site redeploys by itself.</li>
-        </ol>
+        <h2>One setup step left</h2>
+        <p>Deploy the Apps Script in the BTY workbook as a web app (see <code>apps-script/Code.gs</code>), then paste its URL into <code>scriptUrl</code> in <code>app/src/config.ts</code> and commit to main.</p>
       </div>
     </div>
   );

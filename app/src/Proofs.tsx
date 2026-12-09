@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CONFIG } from './config';
-import { appendProof, driveViewUrl, drivePreviewUrl, removeProof, uploadToDrive, type Proof, type Session } from './google';
-import { fmtPH, phTimestamp } from './tracker';
+import { addProof, driveViewUrl, drivePreviewUrl, removeProof, type Proof, type Session } from './api';
 
 const icon = (t: Proof['type']) => (t === 'video' ? '▶' : t === 'photo' ? '🖼' : t === 'link' ? '🔗' : '📄');
 const label = (t: Proof['type']) => (t === 'video' ? 'Video' : t === 'photo' ? 'Photo' : t === 'link' ? 'Link' : 'File');
 
-export function ProofCell({ orderId, proofs, onView, onAdd }: { orderId: string; proofs: Proof[]; onView: () => void; onAdd: () => void }) {
+export function ProofCell({ orderId, proofs, canEdit, onView, onAdd }: { orderId: string; proofs: Proof[]; canEdit: boolean; onView: () => void; onAdd: () => void }) {
   return (
     <div className="proofcell">
       {proofs.length > 0 && (
@@ -14,7 +13,8 @@ export function ProofCell({ orderId, proofs, onView, onAdd }: { orderId: string;
           ▶ View ({proofs.length})
         </button>
       )}
-      <button type="button" className="mini" onClick={onAdd} aria-label={`Add proof for order ${orderId}`}>+ Add</button>
+      {canEdit && <button type="button" className="mini" onClick={onAdd} aria-label={`Add proof for order ${orderId}`}>+ Add</button>}
+      {!proofs.length && !canEdit && <span className="note">—</span>}
     </div>
   );
 }
@@ -44,11 +44,12 @@ export function ProofViewer({ orderId, proofs, session, onClose, onChanged }: {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const canEdit = session.role === 'edit';
 
   const remove = async (p: Proof) => {
     if (confirm !== p.proof_id) { setConfirm(p.proof_id); return; }
     setBusy(p.proof_id); setErr('');
-    try { await removeProof(session, p, session.email || session.name); setConfirm(''); onChanged(); }
+    try { await removeProof(session, p.proof_id); setConfirm(''); onChanged(); }
     catch (e) { setErr(`Not removed: ${(e as Error).message}`); setConfirm(''); }
     finally { setBusy(''); }
   };
@@ -59,23 +60,25 @@ export function ProofViewer({ orderId, proofs, session, onClose, onChanged }: {
       {proofs.length === 0 && <p className="note">No proof saved for this order yet.</p>}
       {proofs.map((p, i) => (
         <div className="proof-item" key={p.proof_id || i}>
-          {p.drive_id && (p.type === 'video' || p.type === 'photo' || p.type === 'file') && (
+          {p.drive_id && (
             <iframe className="proof-frame" src={drivePreviewUrl(p.drive_id)} title={`${label(p.type)} ${i + 1} for order ${orderId}`} allow="autoplay; fullscreen" allowFullScreen loading="lazy" />
           )}
           <div className="proof-meta">
             <strong>{icon(p.type)} {label(p.type)} {i + 1}</strong>
             {p.type !== 'link' && p.name && <span>{p.name}</span>}
-            <span>Added {fmtPH(phTimestamp(p.uploaded_at) ?? (Date.parse(p.uploaded_at) || null))} by {p.uploaded_by || 'an editor'}</span>
+            <span>Added {p.uploaded_at || '—'} by {p.uploaded_by || 'an editor'}</span>
             {p.drive_id && <a href={driveViewUrl(p.drive_id)} target="_blank" rel="noopener noreferrer">Open in Drive</a>}
             {p.type === 'link' && /^https:\/\//i.test(p.link) && <a href={p.link} target="_blank" rel="noopener noreferrer">Open link</a>}
-            <button type="button" className="mini" disabled={busy === p.proof_id} onClick={() => remove(p)}>
-              {busy === p.proof_id ? 'Removing…' : confirm === p.proof_id ? 'Press again to remove' : 'Remove'}
-            </button>
+            {canEdit && (
+              <button type="button" className="mini" disabled={busy === p.proof_id} onClick={() => remove(p)}>
+                {busy === p.proof_id ? 'Removing…' : confirm === p.proof_id ? 'Press again to remove' : 'Remove'}
+              </button>
+            )}
           </div>
           {p.note && <div>Note: {p.note}</div>}
         </div>
       ))}
-      <p className="note">Can't see a video? Ask the tracker owner to share the <a href={CONFIG.proofFolderUrl} target="_blank" rel="noopener noreferrer">proof folder</a> with your Google account.</p>
+      <p className="note">Videos play from Google Drive. If one won't play, sign in to Google with an account that has access to the <a href={CONFIG.proofFolderUrl} target="_blank" rel="noopener noreferrer">proof folder</a>.</p>
     </Modal>
   );
 }
@@ -90,28 +93,14 @@ export function ProofUpload({ orderId, session, onClose, onSaved }: { orderId: s
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const file = fileRef.current?.files?.[0] || null;
+    const file = fileRef.current?.files?.[0] || undefined;
     const url = link.trim();
     if (!file && !url) return setStatus({ text: 'Choose a photo or video, or paste a link.', kind: 'bad' });
-    if (file && file.size > CONFIG.maxUploadMb * 1024 * 1024) return setStatus({ text: `That file is over ${CONFIG.maxUploadMb} MB. Upload it to Drive and paste its link instead.`, kind: 'bad' });
+    if (file && file.size > CONFIG.maxUploadMb * 1024 * 1024) return setStatus({ text: `That file is over ${CONFIG.maxUploadMb} MB. Upload it to Google Drive and paste its link instead.`, kind: 'bad' });
     if (!file && !/^https:\/\//i.test(url)) return setStatus({ text: 'The link must start with https://', kind: 'bad' });
     setBusy(true);
     try {
-      const proof_id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).slice(0, 18);
-      const uploaded_at = new Date().toISOString();
-      const by = session.email || session.name;
-      if (file) {
-        const type: Proof['type'] = file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'photo' : 'file';
-        const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '';
-        const driveName = `${orderId} - ${label(type)} - ${uploaded_at.slice(0, 10)}${ext}`;
-        setStatus({ text: 'Uploading… 0%', kind: '' });
-        const drive_id = await uploadToDrive(session, file, driveName, (pct) => setStatus({ text: `Uploading… ${pct}%`, kind: '' }));
-        setStatus({ text: 'Saving to the proof log…', kind: '' });
-        await appendProof(session, { proof_id, order_id: orderId, type, name: file.name, drive_id, link: driveViewUrl(drive_id), note, uploaded_by: by, uploaded_at });
-      } else {
-        setStatus({ text: 'Saving to the proof log…', kind: '' });
-        await appendProof(session, { proof_id, order_id: orderId, type: 'link', name: url, drive_id: '', link: url, note, uploaded_by: by, uploaded_at });
-      }
+      await addProof(session, orderId, { file, link: url, note }, (text) => setStatus({ text, kind: '' }));
       setStatus({ text: 'Saved.', kind: 'ok' });
       onSaved();
     } catch (err) {
@@ -127,7 +116,7 @@ export function ProofUpload({ orderId, session, onClose, onSaved }: { orderId: s
         <label className="field">Photo or video from your device (up to {CONFIG.maxUploadMb} MB)
           <input ref={fileRef} type="file" accept="image/*,video/*,application/pdf" />
         </label>
-        <label className="field">Or paste a link instead (for example a Google Drive video)
+        <label className="field">Or paste a link instead (for example a Google Drive video over {CONFIG.maxUploadMb} MB)
           <input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://drive.google.com/..." />
         </label>
         <label className="field">Note (optional)
@@ -137,7 +126,7 @@ export function ProofUpload({ orderId, session, onClose, onSaved }: { orderId: s
           <button type="submit" className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save proof'}</button>
           <span className={`note ${status.kind === 'ok' ? 'ok' : status.kind === 'bad' ? 'bad' : ''}`}>{status.text}</span>
         </div>
-        <p className="note">Files go to the shared proof folder in Google Drive, and each proof is logged in the <a href={CONFIG.proofs.sheetUrl} target="_blank" rel="noopener noreferrer">{CONFIG.proofs.tab} tab</a>. You need Editor access to both.</p>
+        <p className="note">Saved as <b>{session.name}</b>. The file goes to the proof folder on Google Drive and a row is added to the <a href={CONFIG.proofs.sheetUrl} target="_blank" rel="noopener noreferrer">{CONFIG.proofs.tab} tab</a> of the BTY workbook.</p>
       </form>
     </Modal>
   );
