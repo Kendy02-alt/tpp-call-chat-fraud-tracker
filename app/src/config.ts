@@ -6,7 +6,7 @@ export const CONFIG = {
    * Web app URL of the Apps Script in the BTY workbook (Extensions > Apps Script > Deploy).
    * All reads and inputs go through it; no Google Cloud project is needed.
    */
-  scriptUrl: '',
+  scriptUrl: 'https://script.google.com/macros/s/AKfycbzOBzodRdxLzxBJzOqm3dQfcdV3MqtgK0NelqtW6H5kU7k_Vq-bcdi_rfiVg0c0f2Cl/exec',
 
   /** Where the call & chat tracker rows live (read live on every load). */
   tracker: {
