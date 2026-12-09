@@ -1,0 +1,13 @@
+{
+  "title": "Chat & Call Tracker (Google Sheet)",
+  "description": "Chat_Call_Tracker tab of the Order Control Monitoring System sheet, read live.",
+  "source": {
+    "kind": "call",
+    "connector": "Google Sheets",
+    "tool": "get_values",
+    "args": {
+      "spreadsheetId": "1DLpMwiA8t-oUS6x9TVe90cbEUltBOe63_IgsRNaL7y0",
+      "range": "Chat_Call_Tracker!A4:U"
+    }
+  }
+}

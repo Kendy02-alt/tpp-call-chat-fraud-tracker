@@ -1,0 +1,8 @@
+{
+  "title": "Proof photos & videos",
+  "description": "Proof photos, videos and links that editors attach to each order on the dashboard.",
+  "source": {
+    "kind": "store",
+    "path": "data/proofs/items"
+  }
+}
