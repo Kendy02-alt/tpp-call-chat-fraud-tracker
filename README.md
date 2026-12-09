@@ -12,21 +12,20 @@ Each order can also hold proof photos and videos, which other departments can wa
 
 ## Where the data lives
 
-No order data is stored in this repository or on GitHub Pages. Each visitor signs in with Google, and the page reads and writes Google directly from their browser.
+The app stores no order data in this repository or on GitHub Pages. It talks only to a Google Apps Script ([`apps-script/Code.gs`](apps-script/Code.gs)) installed in the BTY workbook. No Google Cloud project is used.
 
 | Data | Location |
 |---|---|
-| Orders, calls, chats, verifier | Google Sheet **Order Control Monitoring System**, tab `Chat_Call_Tracker` (read live) |
-| Proof log (one row per photo, video or link) | Google Sheet [BTY workbook](https://docs.google.com/spreadsheets/d/1qpFo7kuB3HMfa19M1T8XGmZA5pK4YgUJ1dTLAbYyrCc/edit), tab `Proofs` (created on the first save; rows are marked *Removed*, never deleted) |
-| Proof files | Google Drive folder [TPP Call & Chat Tracker – Proof Videos](https://drive.google.com/drive/folders/1Aanzrvp9ixEN_rWPqlXzHMoBDt8CHc9v) |
+| Orders, calls, chats, verifier | Google Sheet **Order Control Monitoring System**, tab `Chat_Call_Tracker` (read only) |
+| Every input from the app (proof log) | Google Sheet [BTY workbook](https://docs.google.com/spreadsheets/d/1qpFo7kuB3HMfa19M1T8XGmZA5pK4YgUJ1dTLAbYyrCc/edit), tab `Proofs` (rows are marked *Removed*, never deleted) |
+| Proof files | Drive folder *TPP Call & Chat Tracker – Proof Videos*, owned by the script's account |
 
-Access follows Google sharing:
+**Access is by PIN**, stored in the script's *Project Settings → Script Properties* (never in this repository):
 
-- **To view the tracker:** Viewer access to the Order Control sheet.
-- **To add or remove proof:** Editor access to the BTY workbook and the proof folder.
-- **To watch proof videos:** at least Viewer access to the proof folder.
+- `VIEW_PIN`: see the tracker and watch proof.
+- `EDIT_PIN`: also add and remove proof.
 
-All sheet IDs, the folder, the stale-hours limit and the refresh interval are set in [`app/src/config.ts`](app/src/config.ts).
+To change a PIN, edit the value there. Everyone then enters the new PIN, with no redeploy needed. To watch a proof video, a person also needs to be signed in to Google with access to the proof folder.
 
 ## Features
 
@@ -35,19 +34,17 @@ All sheet IDs, the folder, the stale-hours limit and the refresh interval are se
 - **Orders that need action:** tagged NEW / NOT UPDATED / UPDATED.
 - **Charts:** orders per day by call outcome, and call coverage per day.
 - **All tracked orders:** search, plus filters for outcome, verifier and proof.
-- **Proof (photo / video):** a column after *Verified by*. *+ Add* uploads a file (up to 200 MB) to the Drive folder or saves a link. *View* plays the proof inside the page.
+- **Proof (photo / video):** a column after *Verified by*. With the editor PIN, *+ Add* uploads a file (up to 25 MB) or saves a link, such as a Drive link for a bigger video. *View* plays the proof inside the page.
 - **Date filter:** Today, Last 7 days, This month, Last month, or custom dates.
 
-## One-time setup: Google sign-in
+## One-time setup: the Apps Script backend
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Sheets API** and the **Google Drive API**.
-2. Set up the **OAuth consent screen**. While the app is in *Testing*, add each user as a test user.
-3. Go to **Credentials → Create credentials → OAuth client ID → Web application**, with Authorized JavaScript origin `https://kendy02-alt.github.io`.
-4. Add the client ID in either of these places:
-   - In this repo, under **Settings → Secrets and variables → Actions → Variables**, create the variable `GOOGLE_CLIENT_ID`. Then re-run the deploy workflow.
-   - Or paste it into `googleClientId` in `app/src/config.ts` and commit.
+1. In the BTY workbook, go to **Extensions → Apps Script** and paste in `apps-script/Code.gs`.
+2. Run `setup()` once and allow the permissions. It creates the PINs, the `Proofs` tab and the proof folder, and writes them to the execution log.
+3. Go to **Deploy → New deployment → Web app**, with *Execute as: Me* and *Who has access: Anyone*. The script itself rejects any request without a valid PIN.
+4. Paste the web app URL into `scriptUrl` in `app/src/config.ts` and commit. The site redeploys by itself.
 
-Until the client ID is set, the site shows these setup steps instead of the tracker.
+After you change `Code.gs`, use **Deploy → Manage deployments → Edit → New version** so the URL stays the same.
 
 ## Deployment
 
@@ -62,7 +59,6 @@ npm run dev      # http://localhost:5173/tpp-call-chat-fraud-tracker/
 npm test         # parsing and calculation tests (synthetic data only)
 ```
 
-For local sign-in, add `http://localhost:5173` as an Authorized JavaScript origin as well.
 
 ## Repository layout
 
@@ -70,10 +66,11 @@ For local sign-in, add `http://localhost:5173` as an Authorized JavaScript origi
 app/                   React + Vite app (deployed to GitHub Pages)
   src/config.ts        sheet IDs, proof folder, limits
   src/tracker.ts       parsing and calculations (tested in tracker.test.ts)
-  src/google.ts        Google sign-in, Sheets and Drive calls
+  src/api.ts           calls to the Apps Script backend (PIN access)
   src/App.tsx          page layout, tables, filters
   src/Charts.tsx       bar and line charts
   src/Proofs.tsx       proof column, upload and viewer
+apps-script/Code.gs    backend in the BTY workbook (reads the tracker, saves every input)
 dashboard/             earlier Claude artifact version (reference)
 docs/tracker-sheet.md  Chat_Call_Tracker columns, formulas and data rules
 scripts/               MC/QLP hold screening from a Seller Center export
@@ -82,6 +79,6 @@ scripts/               MC/QLP hold screening from a Seller Center export
 ## Privacy and rules
 
 - Never commit order exports, tracker copies, customer names, phone numbers or proof files. Keep this repository private.
-- The Pages site itself is public, but it shows no data until a person with sheet access signs in.
+- The Pages site and the script URL are public, but no data comes back without a valid PIN. Share PINs only with the departments involved, and change them if they leak.
 - TikTok Seller Center use is read-only. No order changes, and no stored credentials.
 - Update *Status Checked On* (column K) on every daily update, or the page shows *Not updated*.
