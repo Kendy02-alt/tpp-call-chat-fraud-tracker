@@ -1,0 +1,793 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.tpp { display: flex; flex-direction: column; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.tpp-head { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+.tpp-eyebrow { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); letter-spacing: .06em; text-transform: uppercase; }
+.tpp-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; line-height: 1.2; }
+.tpp-lead { margin: 0; font-size: var(--cds-font-size-body); max-width: 70ch; }
+.tpp-lead b { font-variant-numeric: tabular-nums; }
+.tpp-status { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: stretch; }
+.tpp-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--cds-radius); border: 1px solid var(--color-border-line); background: var(--color-panel); font-size: var(--cds-font-size-caption); }
+.tpp-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tpp-ok .tpp-dot { background: var(--color-ok); }
+.tpp-bad { border-color: var(--color-bad); }
+.tpp-bad .tpp-dot { background: var(--color-bad); }
+.tpp-warn { border-color: var(--color-warn); }
+.tpp-warn .tpp-dot { background: var(--color-warn); }
+.tpp-pill strong { font-weight: var(--cds-font-weight-medium); }
+.tpp-filters { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: end; }
+.tpp-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tpp-field input, .tpp-search { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 8px; }
+.tpp-btn { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 7px 12px; cursor: pointer; }
+.tpp-btn.is-on { border-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.tpp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--cds-gap-md); }
+.tpp-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: 6px; min-height: 104px; }
+.tpp-card-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+.tpp-card-num { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tpp-card-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tpp-card.tpp-hot { border-color: var(--color-bad); }
+.tpp-card.tpp-hot .tpp-card-num { color: var(--color-bad); }
+.tpp-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-md); }
+.tpp-panel { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-sm); min-width: 0; }
+.tpp-panel h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+.tpp-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; }
+.tpp-err { font-size: var(--cds-font-size-caption); color: var(--color-bad); margin: 0; }
+.tpp-chart { position: relative; min-height: 240px; width: 100%; }
+.tpp-chart svg { display: block; width: 100%; }
+.tpp-chart .tick text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.tpp-chart .domain, .tpp-chart .tick line { stroke: var(--cds-chart-axis); }
+.tpp-chart .tpp-gridline line { stroke: var(--cds-chart-grid); }
+.tpp-chart .tpp-gridline .domain { display: none; }
+.tpp-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 8px 10px; font-size: var(--cds-font-size-caption); white-space: nowrap; z-index: 2; }
+.tpp-tip div { display: flex; gap: 8px; align-items: center; }
+.tpp-tip .tpp-tip-h { font-weight: var(--cds-font-weight-medium); margin-bottom: 4px; }
+.tpp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tpp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tpp-sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.tpp-tablewrap { overflow-x: auto; max-height: 560px; overflow-y: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+.tpp-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); }
+.tpp-table th { position: sticky; top: 0; background: var(--color-panel); text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; z-index: 1; }
+.tpp-table td { padding: 8px; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.tpp-table td.tpp-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tpp-table td.tpp-nowrap { white-space: nowrap; }
+.tpp-table th.tpp-num { text-align: right; }
+.tpp-tag { display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: var(--cds-font-weight-medium); border: 1px solid currentColor; white-space: nowrap; margin: 0 4px 2px 0; }
+.tpp-tag-new { color: var(--color-bad); }
+.tpp-tag-stale { color: var(--color-warn); }
+.tpp-tag-ok { color: var(--color-ok); }
+.tpp-tag-muted { color: var(--color-fg-muted); }
+.tpp-toolbar { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
+.tpp-search { min-width: 220px; flex: 1 1 220px; }
+details.tpp-notes { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+details.tpp-notes ul { margin: 6px 0 0 18px; padding: 0; }
+.tpp-proofcell { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; white-space: nowrap; }
+.tpp-mini { font: inherit; font-size: 11px; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+.tpp-mini.tpp-has { border-color: var(--color-ok); color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
+.tpp-mini:hover { border-color: var(--color-fg); }
+.tpp-modal { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tpp-modal[hidden] { display: none; }
+.tpp-modal-box { background: var(--color-panel); color: var(--color-fg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+.tpp-modal-head { display: flex; justify-content: space-between; align-items: center; gap: var(--cds-gap-sm); }
+.tpp-modal-head h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+.tpp-form { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+.tpp-form input[type=file] { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); }
+.tpp-form .tpp-field input[type=url], .tpp-form .tpp-field input[type=text] { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 8px; }
+.tpp-proof-item { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: flex; flex-direction: column; gap: 6px; }
+.tpp-proof-item video, .tpp-proof-item img { width: 100%; max-height: 60vh; object-fit: contain; background: #000; border-radius: var(--cds-radius); }
+.tpp-proof-meta { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.tpp-proof-meta a { color: var(--color-fg); }
+.tpp-status-ok { color: var(--color-ok); }
+.tpp-status-bad { color: var(--color-bad); }
+</style>
+
+<div class="tpp">
+  <header class="tpp-head" id="overview">
+    <div class="tpp-eyebrow">Third Party Platform · TikTok Shop · Order Control</div>
+    <h1 class="tpp-title">Call &amp; Chat Tracker for Fraud Prevention</h1>
+    <p class="tpp-lead" id="takeaway"><b class="dash-skeleton" data-draw="need_action" data-source="summary" data-field="need_action" data-row="0">—</b> open orders need action from our end; <b class="dash-skeleton" data-draw="need_call" data-source="summary" data-field="need_call" data-row="0">—</b> of them need a call, and <b class="dash-skeleton" data-draw="never_called" data-source="summary" data-field="never_called_open" data-row="0">—</b> have never been called.</p>
+    <div class="tpp-status" id="update-status">
+      <div class="tpp-pill tpp-ok" id="fresh-ok" hidden><span class="tpp-dot"></span><span><strong>Updated</strong> · last update <b data-draw="last_updated_ok" data-source="freshness" data-field="last_updated" data-row="0">—</b></span></div>
+      <div class="tpp-pill tpp-bad" id="fresh-bad" hidden><span class="tpp-dot"></span><span><strong>Not updated</strong> in over <span data-draw="stale_hours">—</span> hours · last update <b data-draw="last_updated_bad" data-source="freshness" data-field="last_updated" data-row="0">—</b></span></div>
+      <div class="tpp-pill tpp-warn" id="alert-stale" hidden><span class="tpp-dot"></span><span><b data-draw="stale_open" data-source="freshness" data-field="stale_open" data-row="0">—</b> open orders not re-checked in the last <span data-draw="stale_hours">—</span> hours</span></div>
+      <div class="tpp-pill tpp-bad" id="alert-new" hidden><span class="tpp-dot"></span><span><b data-draw="new_alert" data-source="freshness" data-field="new_not_called" data-row="0">—</b> new open orders still waiting for a first call</span></div>
+      <div class="tpp-pill" id="last-call"><span class="tpp-dot" style="background: var(--color-fg-muted)"></span><span>Latest call logged: <b data-draw="last_call" data-source="freshness" data-field="last_call" data-row="0">—</b></span></div>
+    </div>
+  </header>
+
+  <section class="tpp-filters" id="date-filter" aria-label="Order date filter">
+    <label class="tpp-field">Order date from<input type="date" id="f-from" min="2025-01-01" max="2027-12-31"></label>
+    <label class="tpp-field">to<input type="date" id="f-to" min="2025-01-01" max="2027-12-31"></label>
+    <button type="button" class="tpp-btn" data-range="all">All dates</button>
+    <button type="button" class="tpp-btn" data-range="today">Today</button>
+    <button type="button" class="tpp-btn" data-range="7d">Last 7 days</button>
+    <button type="button" class="tpp-btn" data-range="month">This month</button>
+    <button type="button" class="tpp-btn" data-range="lastmonth">Last month</button>
+  </section>
+
+  <section class="tpp-kpis" id="kpis">
+    <div class="tpp-card tpp-hot" id="kpi-need-call">
+      <div class="tpp-card-label">Need a call now</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_need_call" data-source="summary" data-field="need_call" data-row="0">—</div>
+      <div class="tpp-card-sub">Open orders: never called or no answer yet</div>
+    </div>
+    <div class="tpp-card tpp-hot" id="kpi-new">
+      <div class="tpp-card-label">New – never called</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_never" data-source="summary" data-field="never_called_open" data-row="0">—</div>
+      <div class="tpp-card-sub">Open orders with no call logged</div>
+    </div>
+    <div class="tpp-card" id="kpi-confirmed">
+      <div class="tpp-card-label">Confirmed</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_confirmed" data-source="summary" data-field="confirmed" data-row="0">—</div>
+      <div class="tpp-card-sub">Customer confirmed by call or chat</div>
+    </div>
+    <div class="tpp-card" id="kpi-denied">
+      <div class="tpp-card-label">Denied</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_denied" data-source="summary" data-field="denied" data-row="0">—</div>
+      <div class="tpp-card-sub">Customer said they did not order</div>
+    </div>
+    <div class="tpp-card" id="kpi-noanswer">
+      <div class="tpp-card-label">No answer</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_noans" data-source="summary" data-field="no_answer" data-row="0">—</div>
+      <div class="tpp-card-sub">No answer, unreachable or wrong number</div>
+    </div>
+    <div class="tpp-card" id="kpi-orders">
+      <div class="tpp-card-label">Orders tracked</div>
+      <div class="tpp-card-num dash-skeleton" data-draw="k_orders" data-source="summary" data-field="orders" data-row="0">—</div>
+      <div class="tpp-card-sub"><span data-draw="k_called" data-source="summary" data-field="called" data-row="0">—</span> called · <span data-draw="k_canceled" data-source="summary" data-field="canceled" data-row="0">—</span> canceled</div>
+    </div>
+  </section>
+
+  <section class="tpp-panel" id="needs-action">
+    <h2>Orders that need action from our end</h2>
+    <p class="tpp-note">Open orders (awaiting shipment or collection) whose next step is not finished. <span class="tpp-tag tpp-tag-new">NEW</span> = never called. <span class="tpp-tag tpp-tag-stale">NOT UPDATED</span> = status not re-checked in the last <span data-draw="stale_hours">—</span> hours.</p>
+    <p class="tpp-err" id="need-err" hidden>The tracker couldn't load, so this list is not available right now.</p>
+    <p class="tpp-note" id="need-empty" hidden>No open orders need action for the selected dates.</p>
+    <div class="tpp-tablewrap">
+      <table class="tpp-table" data-source="tracker" data-row-key="order_id">
+        <thead><tr>
+          <th>Flags</th>
+          <th data-field="order_id">Order ID</th>
+          <th data-field="order_date">Order date</th>
+          <th data-field="customer">Customer</th>
+          <th data-field="contact">Contact number</th>
+          <th data-field="product">Product</th>
+          <th class="tpp-num" data-field="amount">Amount (₱)</th>
+          <th data-field="call_result">Last call result</th>
+          <th data-field="call_date">Call date</th>
+          <th data-field="next_action">Next action</th>
+          <th data-field="status_checked">Status last updated</th>
+          <th data-field="verified_by">Verified by</th>
+          <th data-source="proofs">Proof (photo / video)</th>
+        </tr></thead>
+        <tbody data-draw="need_rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="tpp-grid2" id="charts">
+    <div class="tpp-panel" id="orders-per-day">
+      <h2>Orders per day by call outcome</h2>
+      <div class="tpp-legend" id="outcome-legend">
+        <span><i class="tpp-sw" data-sw="0"></i>Confirmed</span>
+        <span><i class="tpp-sw" data-sw="1"></i>Denied</span>
+        <span><i class="tpp-sw" data-sw="2"></i>No answer</span>
+        <span><i class="tpp-sw" data-sw="3"></i>Not called</span>
+      </div>
+      <p class="tpp-err" id="bars-err" hidden>The tracker couldn't load, so this chart is not available.</p>
+      <div class="tpp-chart" data-draw="bars" data-source="daily"></div>
+    </div>
+    <div class="tpp-panel" id="coverage">
+      <h2>Call coverage per day</h2>
+      <p class="tpp-note">Share of each day's orders that received at least one call.</p>
+      <p class="tpp-err" id="line-err" hidden>The tracker couldn't load, so this chart is not available.</p>
+      <div class="tpp-chart" data-draw="line" data-source="daily"></div>
+    </div>
+  </section>
+
+  <section class="tpp-panel" id="all-orders">
+    <h2>All tracked orders</h2>
+    <div class="tpp-toolbar">
+      <input type="search" class="tpp-search" id="f-search" placeholder="Search order ID, customer, username, affiliate or number" aria-label="Search orders">
+      <select class="dash-select" id="f-outcome" aria-label="Call outcome">
+        <option value="">All outcomes</option>
+        <option value="Confirmed">Confirmed</option>
+        <option value="Denied">Denied</option>
+        <option value="noanswer">No answer / unreachable</option>
+        <option value="notcalled">Not called</option>
+        <option value="open">Open orders only</option>
+        <option value="canceled">Canceled orders</option>
+      </select>
+      <select class="dash-select" id="f-verifier" aria-label="Verified by">
+        <option value="">Any verifier</option>
+        <option value="KENNEDY">KENNEDY</option>
+        <option value="IAN">IAN</option>
+        <option value="none">Not verified</option>
+      </select>
+    </div>
+    <p class="tpp-note">Showing <b data-draw="all_count">—</b> orders, newest first. In the Proof column, press <b>View</b> to watch an order's proof photos and videos; <b>+ Add</b> appears for editors of this page.</p>
+    <p class="tpp-err" id="all-err" hidden>The tracker couldn't load, so this table is not available right now.</p>
+    <div class="tpp-tablewrap">
+      <table class="tpp-table" data-source="tracker" data-row-key="order_id">
+        <thead><tr>
+          <th data-field="order_id">Order ID</th>
+          <th data-field="order_date">Order date</th>
+          <th data-field="customer">Customer</th>
+          <th data-field="contact">Contact number</th>
+          <th data-field="affiliate">Affiliate</th>
+          <th class="tpp-num" data-field="amount">Amount (₱)</th>
+          <th data-field="tiktok_status">TikTok status</th>
+          <th data-field="chat_sent">Chat sent</th>
+          <th data-field="call_result">Call result</th>
+          <th data-field="call_date">Call date</th>
+          <th data-field="next_action">Next action</th>
+          <th data-field="verified_by">Verified by</th>
+          <th data-source="proofs">Proof (photo / video)</th>
+          <th data-field="status_checked">Status last updated</th>
+          <th data-field="remarks">Remarks</th>
+        </tr></thead>
+        <tbody data-draw="all_rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="tpp-notes" id="definitions">
+    <summary>How these numbers are worked out</summary>
+    <ul>
+      <li>Source: the Chat_Call_Tracker tab of the Order Control Monitoring System Google Sheet, read live each time this page opens.</li>
+      <li>Open order: TikTok status is Awaiting shipment, Awaiting collection or Unpaid.</li>
+      <li>Need a call now: open orders whose next action is a call (never called, or called with no answer yet).</li>
+      <li>Updated / Not updated: based on the newest "Status Checked On" time in the tracker. It turns to Not updated when that is older than the limit shown above.</li>
+      <li>The date filter uses each order's creation date (Philippine time).</li>
+      <li>Proof: photos, videos or links saved on this page for an order. Everyone who can open this page can watch them; only its editors can add or remove them.</li>
+    </ul>
+  </details>
+
+  <div class="tpp-modal" id="proof-viewer" hidden role="dialog" aria-modal="true" aria-labelledby="pv-title">
+    <div class="tpp-modal-box">
+      <div class="tpp-modal-head">
+        <h2 id="pv-title">Proof for order <span data-draw="pv_order">—</span></h2>
+        <button type="button" class="tpp-btn" id="pv-close">Close</button>
+      </div>
+      <div class="tpp-form" data-draw="pv_body" data-source="proofs"></div>
+    </div>
+  </div>
+
+  <div class="tpp-modal" id="proof-upload" hidden role="dialog" aria-modal="true" aria-labelledby="pu-title">
+    <div class="tpp-modal-box">
+      <div class="tpp-modal-head">
+        <h2 id="pu-title">Add proof for order <span data-draw="pu_order">—</span></h2>
+        <button type="button" class="tpp-btn" id="pu-close">Close</button>
+      </div>
+      <form class="tpp-form" id="pu-form">
+        <label class="tpp-field">Photo or video from your device (up to 20 MB)<input type="file" id="pu-file" accept="image/*,video/*,application/pdf"></label>
+        <label class="tpp-field">Or paste a link instead (for example a Google Drive video over 20 MB)<input type="url" id="pu-link" placeholder="https://drive.google.com/..."></label>
+        <label class="tpp-field">Note (optional)<input type="text" id="pu-note" maxlength="200" placeholder="e.g. Call recording – customer denied the order"></label>
+        <div class="tpp-toolbar">
+          <button type="submit" class="tpp-btn" id="pu-save">Save proof</button>
+          <span class="tpp-note" data-draw="pu_status"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+dash.loader('tracker', {
+  description: 'Reads the tab as rows (its first row holds the column names), finds each column by its name, and turns ticks, amounts and Philippine-time dates into values.',
+  fn: ({answer}) => {
+    const a = answer && answer.content && answer.content.values ? answer.content : answer;
+    if (a && a.error) throw new Error(typeof a.error === 'string' ? a.error : (a.error.message || 'Google Sheets returned an error'));
+    const v = a && Array.isArray(a.values) ? a.values : null;
+    if (!v || !v.length) throw new Error('The Chat_Call_Tracker tab returned no rows.');
+    const hdr = v[0].map((h) => String(h || '').trim().toLowerCase());
+    const col = (name) => hdr.findIndex((h) => h.startsWith(name));
+    const C = {
+      order_id: col('order id'), username: col('tiktok username'), order_date: col('order date'),
+      customer: col('customer name'), contact: col('contact number'), affiliate: col('affiliate'),
+      product: col('product'), amount: col('order amount'), tiktok_status: col('tiktok order status'),
+      status_checked: col('status checked'), chat_sent: col('chat message sent'), replied: col('replied'),
+      answer: col('customer answer'), called: col('called'), call_date: col('call date'),
+      call_result: col('call result'), call_check: col('call check'), next_action: col('next action'),
+      remarks: col('remarks'), verified_by: col('verified by')
+    };
+    if (C.order_id < 0) throw new Error('No "Order ID" column found in the Chat_Call_Tracker tab.');
+    const cell = (r, k) => (C[k] >= 0 && r[C[k]] != null ? String(r[C[k]]).trim() : '');
+    const parts = (s) => {
+      const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm]))?/);
+      if (!m) return null;
+      const h = m[4] ? (Number(m[4]) % 12) + (/p/i.test(m[6]) ? 12 : 0) : 0;
+      return {y: Number(m[3]), mo: Number(m[1]), d: Number(m[2]), h, mi: m[5] ? Number(m[5]) : 0, hasTime: !!m[4]};
+    };
+    const ts = (s) => { const p = parts(s); return p ? Date.UTC(p.y, p.mo - 1, p.d, p.h - 8, p.mi) : null; };
+    const day = (s) => { const p = parts(s); return p ? `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` : ''; };
+    const rows = [];
+    for (const r of v.slice(1)) {
+      const id = cell(r, 'order_id');
+      if (!/^\d{6,}$/.test(id)) continue;
+      const amt = Number(cell(r, 'amount').replace(/[^0-9.\-]/g, ''));
+      rows.push({
+        order_id: id, order_day: day(cell(r, 'order_date')), order_date: cell(r, 'order_date'), order_ts: ts(cell(r, 'order_date')),
+        customer: cell(r, 'customer'), contact: cell(r, 'contact'), username: cell(r, 'username'), affiliate: cell(r, 'affiliate'),
+        product: cell(r, 'product'), amount: Number.isFinite(amt) ? amt : null, tiktok_status: cell(r, 'tiktok_status'),
+        status_checked: cell(r, 'status_checked'), status_checked_ts: ts(cell(r, 'status_checked')),
+        chat_sent: cell(r, 'chat_sent'), replied: cell(r, 'replied').toUpperCase() === 'TRUE', answer: cell(r, 'answer'),
+        called: cell(r, 'called').toUpperCase() === 'TRUE', call_date: cell(r, 'call_date'), call_ts: ts(cell(r, 'call_date')),
+        call_result: cell(r, 'call_result'), call_check: cell(r, 'call_check'), next_action: cell(r, 'next_action'),
+        remarks: cell(r, 'remarks'), verified_by: cell(r, 'verified_by')
+      });
+    }
+    const columns = ['order_id', 'order_day', 'order_date', 'order_ts', 'customer', 'contact', 'username', 'affiliate', 'product', 'amount', 'tiktok_status', 'status_checked', 'status_checked_ts', 'chat_sent', 'replied', 'answer', 'called', 'call_date', 'call_ts', 'call_result', 'call_check', 'next_action', 'remarks', 'verified_by'];
+    return {columns, rows, truncated: false};
+  }
+});
+
+dash.calc('summary', {
+  inputs: ['tracker'],
+  title: 'Call & chat totals',
+  description: 'Counts of tracked orders, for the order dates picked on the page, by call outcome and next step.',
+  fn: (tracker) => {
+    const p = dash.params();
+    const from = p.from || '', to = p.to || '';
+    const rows = tracker.filter((r) => (!from || r.order_day >= from) && (!to || r.order_day <= to));
+    const open = (r) => /^(awaiting shipment|awaiting collection|unpaid)/i.test(r.tiktok_status || '');
+    const noAnswer = (r) => /^(no answer|cannot be reached|wrong number)$/i.test(r.call_result || '');
+    return [{
+      orders: rows.length,
+      need_action: rows.filter((r) => open(r) && !/^none/i.test(r.next_action || '')).length,
+      need_call: rows.filter((r) => open(r) && /^call/i.test(r.next_action || '')).length,
+      never_called_open: rows.filter((r) => open(r) && !r.called).length,
+      called: rows.filter((r) => r.called).length,
+      confirmed: rows.filter((r) => r.call_result === 'Confirmed' || r.answer === 'YES').length,
+      denied: rows.filter((r) => r.call_result === 'Denied' || r.answer === 'NO').length,
+      no_answer: rows.filter(noAnswer).length,
+      canceled: rows.filter((r) => /^cancel/i.test(r.tiktok_status || '')).length
+    }];
+  }
+});
+
+dash.calc('freshness', {
+  inputs: ['tracker'],
+  title: 'Tracker update status',
+  description: 'When the tracker was last updated (newest "Status Checked On"), the latest call logged, and open orders not re-checked within 24 hours.',
+  fn: (tracker) => {
+    const STALE_HOURS = 24;
+    const fmt = (t) => t ? new Intl.DateTimeFormat('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'}).format(new Date(t)) : 'none yet';
+    const open = (r) => /^(awaiting shipment|awaiting collection|unpaid)/i.test(r.tiktok_status || '');
+    const now = Date.now();
+    const last = Math.max(0, ...tracker.map((r) => r.status_checked_ts || 0));
+    const lastCall = Math.max(0, ...tracker.filter((r) => r.called).map((r) => r.call_ts || 0));
+    const hours = last ? (now - last) / 36e5 : null;
+    return [{
+      last_updated: fmt(last),
+      hours_since_update: hours == null ? null : Math.round(hours * 10) / 10,
+      is_updated: hours != null && hours <= STALE_HOURS,
+      stale_open: tracker.filter((r) => open(r) && (!r.status_checked_ts || now - r.status_checked_ts > STALE_HOURS * 36e5)).length,
+      new_not_called: tracker.filter((r) => open(r) && !r.called).length,
+      last_call: fmt(lastCall),
+      stale_hours: STALE_HOURS
+    }];
+  }
+});
+
+dash.calc('daily', {
+  inputs: ['tracker'],
+  title: 'Orders per day by call outcome',
+  description: 'For each order date in the picked range: orders confirmed, denied, with no answer, not called, and the share that got a call.',
+  fn: (tracker) => {
+    const p = dash.params();
+    const from = p.from || '', to = p.to || '';
+    const by = new Map();
+    for (const r of tracker) {
+      if (!r.order_day || (from && r.order_day < from) || (to && r.order_day > to)) continue;
+      const d = by.get(r.order_day) || {day: r.order_day, confirmed: 0, denied: 0, no_answer: 0, not_called: 0, total: 0, called: 0};
+      d.total += 1;
+      if (r.called) d.called += 1;
+      if (r.call_result === 'Confirmed' || r.answer === 'YES') d.confirmed += 1;
+      else if (r.call_result === 'Denied' || r.answer === 'NO') d.denied += 1;
+      else if (r.called) d.no_answer += 1;
+      else d.not_called += 1;
+      by.set(r.order_day, d);
+    }
+    return [...by.values()].sort((a, b) => a.day.localeCompare(b.day)).map((d) => ({...d, coverage_pct: d.total ? Math.round((d.called / d.total) * 1000) / 10 : 0}));
+  }
+});
+</script>
+
+<script>
+(function () {
+  const STALE_HOURS = 24;
+  const OPEN = /^(awaiting shipment|awaiting collection|unpaid)/i;
+  const fmtNum = d3.format(',');
+  const fmtAmt = d3.format(',.2f');
+  const state = {search: '', outcome: '', verifier: ''};
+  window.__tppState = state;
+
+  // ---- Proof photos & videos, saved per order ----
+  const PROOF_PATH = 'data/proofs/items';
+  const MAX_BYTES = 20 * 1024 * 1024;
+  const proof = {order: '', status: '', kind: '', busy: false, canAdd: false, assets: null, db: null, user: null, confirm: ''};
+  window.__tppProof = proof;
+  Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]).then(([assets, db, user]) => {
+    proof.assets = assets; proof.db = db; proof.user = user;
+    proof.canAdd = !!(assets && db);
+    dash.draw('need_rows'); dash.draw('all_rows'); dash.draw('pv_body');
+  }, () => {});
+
+  const fmtWhen = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Intl.DateTimeFormat('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'}).format(new Date(t)) : ''; };
+  function proofsByOrder() {
+    const d = dash.data('proofs');
+    const m = new Map();
+    if (d.status !== 'ok' || !Array.isArray(d.data)) return m;
+    for (const p of d.data) {
+      const k = String((p && p.order_id) || '');
+      if (!k) continue;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(p);
+    }
+    for (const list of m.values()) list.sort((a, b) => String(a.uploaded_at || '').localeCompare(String(b.uploaded_at || '')));
+    return m;
+  }
+  function proofUrl(p) {
+    if (p.kind === 'file' && p.asset_id) return '/_blob/' + encodeURIComponent(String(p.asset_id));
+    const u = String(p.url || '');
+    return /^https:\/\//i.test(u) ? u : '';
+  }
+  function proofCell(tr, r, map) {
+    const box = tr.append('td').append('div').attr('class', 'tpp-proofcell');
+    const list = map.get(r.order_id) || [];
+    if (list.length) box.append('button').attr('type', 'button').attr('class', 'tpp-mini tpp-has').attr('aria-label', 'View proof for order ' + r.order_id).text('▶ View (' + list.length + ')').on('click', () => openViewer(r.order_id));
+    if (proof.canAdd) box.append('button').attr('type', 'button').attr('class', 'tpp-mini').attr('aria-label', 'Add proof for order ' + r.order_id).text('+ Add').on('click', () => openUpload(r.order_id));
+    if (!list.length && !proof.canAdd) box.append('span').text('—');
+  }
+  function showModal(id) { document.querySelectorAll('#' + id).forEach((m) => { m.hidden = false; }); }
+  function closeModal(id) {
+    document.querySelectorAll('#' + id).forEach((m) => { m.hidden = true; m.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch (e) {} }); });
+  }
+  function openViewer(orderId) { proof.order = orderId; proof.confirm = ''; showModal('proof-viewer'); dash.draw('pv_order'); dash.draw('pv_body'); }
+  function openUpload(orderId) {
+    proof.order = orderId; proof.status = ''; proof.kind = '';
+    ['#pu-file', '#pu-link', '#pu-note'].forEach((s) => document.querySelectorAll(s).forEach((el) => { el.value = ''; }));
+    showModal('proof-upload'); dash.draw('pu_order'); dash.draw('pu_status');
+  }
+  function setStatus(text, kind) { proof.status = text; proof.kind = kind || ''; dash.draw('pu_status'); }
+
+  document.querySelectorAll('#pv-close').forEach((b) => b.addEventListener('click', () => closeModal('proof-viewer')));
+  document.querySelectorAll('#pu-close').forEach((b) => b.addEventListener('click', () => closeModal('proof-upload')));
+  document.querySelectorAll('.tpp-modal').forEach((m) => m.addEventListener('click', (ev) => { if (ev.target === m) closeModal(m.id); }));
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeModal('proof-viewer'); closeModal('proof-upload'); } });
+
+  document.querySelectorAll('#pu-form').forEach((form) => form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (proof.busy) return;
+    const fileEl = form.querySelector('#pu-file');
+    const file = fileEl && fileEl.files && fileEl.files[0] ? fileEl.files[0] : null;
+    const link = ((form.querySelector('#pu-link') || {}).value || '').trim();
+    const note = ((form.querySelector('#pu-note') || {}).value || '').trim().slice(0, 200);
+    if (!proof.canAdd) { setStatus('Only editors of this page can add proof.', 'bad'); return; }
+    if (!proof.order) { setStatus('Pick an order first.', 'bad'); return; }
+    if (!file && !link) { setStatus('Choose a photo or video, or paste a link.', 'bad'); return; }
+    if (file && file.size > MAX_BYTES) { setStatus('That file is over 20 MB. Upload it to Google Drive and paste its link instead.', 'bad'); return; }
+    if (!file && !/^https:\/\//i.test(link)) { setStatus('The link must start with https://', 'bad'); return; }
+    const orderId = proof.order;
+    const saveBtns = form.querySelectorAll('#pu-save');
+    proof.busy = true; saveBtns.forEach((b) => { b.disabled = true; });
+    setStatus(file ? 'Uploading… keep this window open.' : 'Saving…', '');
+    let assetId = '';
+    try {
+      const uid = proof.user ? await proof.user.id() : '';
+      const row = {order_id: orderId, note, uploaded_by: uid || '', uploaded_at: new Date().toISOString()};
+      if (file) {
+        const a = await proof.assets.upload(file);
+        assetId = a.id;
+        Object.assign(row, {kind: 'file', asset_id: a.id, name: file.name || 'file', content_type: a.contentType || file.type || '', size: a.sizeBytes || file.size || 0});
+      } else {
+        Object.assign(row, {kind: 'link', url: link, name: link, content_type: '', size: 0});
+      }
+      await proof.db.collection(PROOF_PATH).add(row);
+      assetId = '';
+      setStatus('Saved.', 'ok');
+      ['#pu-file', '#pu-link', '#pu-note'].forEach((s) => form.querySelectorAll(s).forEach((el) => { el.value = ''; }));
+      closeModal('proof-upload');
+      openViewer(orderId);
+    } catch (e) {
+      if (assetId && proof.assets) { try { await proof.assets.delete(assetId); } catch (e2) {} }
+      setStatus('Not saved: ' + (e && e.message ? e.message : 'the upload was refused') + '.', 'bad');
+    } finally {
+      proof.busy = false; saveBtns.forEach((b) => { b.disabled = false; });
+    }
+  }));
+
+  dash.draw('pv_order', (el) => { el.textContent = proof.order || '—'; });
+  dash.draw('pu_order', (el) => { el.textContent = proof.order || '—'; });
+  dash.draw('pu_status', (el) => {
+    el.textContent = proof.status || '';
+    el.className = 'tpp-note' + (proof.kind === 'ok' ? ' tpp-status-ok' : proof.kind === 'bad' ? ' tpp-status-bad' : '');
+  });
+
+  dash.draw('pv_body', (el) => {
+    el.replaceChildren();
+    const note = (text, cls) => { const p = document.createElement('p'); p.className = cls || 'tpp-note'; p.textContent = text; el.appendChild(p); };
+    const d = dash.data('proofs');
+    if (!proof.order) { note('—'); return; }
+    if (d.status === 'loading') { note('Loading proof…'); return; }
+    if (d.status !== 'ok') { note("The proof list couldn't load right now.", 'tpp-err'); return; }
+    const list = proofsByOrder().get(proof.order) || [];
+    if (!list.length) { note('No proof saved for this order yet.'); return; }
+    const nameSpans = [];
+    list.forEach((p, i) => {
+      const item = document.createElement('div'); item.className = 'tpp-proof-item';
+      const url = proofUrl(p);
+      const ct = String(p.content_type || '');
+      if (url && p.kind === 'file' && /^video\//.test(ct)) {
+        const v = document.createElement('video'); v.controls = true; v.preload = 'metadata'; v.playsInline = true; v.src = url; item.appendChild(v);
+      } else if (url && p.kind === 'file' && /^image\//.test(ct)) {
+        const im = document.createElement('img'); im.src = url; im.alt = 'Proof ' + (i + 1) + ' for order ' + proof.order; im.loading = 'lazy'; item.appendChild(im);
+      }
+      const meta = document.createElement('div'); meta.className = 'tpp-proof-meta';
+      const title = document.createElement('strong'); title.textContent = (p.kind === 'link' ? 'Link' : /^video\//.test(ct) ? 'Video' : /^image\//.test(ct) ? 'Photo' : 'File') + ' ' + (i + 1); meta.appendChild(title);
+      if (p.kind !== 'link' && p.name) { const s = document.createElement('span'); s.textContent = String(p.name); meta.appendChild(s); }
+      const who = document.createElement('span');
+      const when = fmtWhen(p.uploaded_at);
+      who.textContent = 'Added' + (when ? ' ' + when : '') + ' by ';
+      const nm = document.createElement('span'); nm.textContent = '…'; nm.setAttribute('data-uid', String(p.uploaded_by || '')); who.appendChild(nm); nameSpans.push(nm);
+      meta.appendChild(who);
+      if (url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = p.kind === 'link' ? 'Open link' : 'Open in new tab'; meta.appendChild(a); }
+      else if (p.kind === 'link' && p.url) { const s = document.createElement('span'); s.textContent = String(p.url); meta.appendChild(s); }
+      if (proof.canAdd && p.id) {
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'tpp-mini'; rm.textContent = 'Remove';
+        rm.addEventListener('click', async () => {
+          if (proof.confirm !== p.id) { proof.confirm = p.id; rm.textContent = 'Press again to remove for good'; return; }
+          rm.disabled = true; rm.textContent = 'Removing…';
+          try {
+            await proof.db.doc(PROOF_PATH + '/' + p.id).delete();
+            if (p.asset_id && proof.assets) { try { await proof.assets.delete(p.asset_id); } catch (e) {} }
+            proof.confirm = '';
+          } catch (e) { proof.confirm = ''; rm.disabled = false; rm.textContent = 'Not removed – press to try again'; }
+        });
+        meta.appendChild(rm);
+      }
+      item.appendChild(meta);
+      if (p.note) { const n = document.createElement('div'); n.textContent = 'Note: ' + String(p.note); item.appendChild(n); }
+      el.appendChild(item);
+    });
+    const ids = [...new Set(nameSpans.map((s) => s.getAttribute('data-uid')).filter(Boolean))];
+    const fill = (ps) => nameSpans.forEach((s) => { const id = s.getAttribute('data-uid'); s.textContent = (ps && id && ps[id] && ps[id].name) || 'an editor'; });
+    if (proof.user && ids.length) proof.user.profiles(ids).then(fill, () => fill(null)); else fill(null);
+  });
+
+  const todayPH = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(new Date());
+  const shift = (iso, days) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+  const ranges = {
+    all: () => ({from: null, to: null}),
+    today: () => ({from: todayPH(), to: todayPH()}),
+    '7d': () => ({from: shift(todayPH(), -6), to: todayPH()}),
+    month: () => ({from: todayPH().slice(0, 8) + '01', to: todayPH()}),
+    lastmonth: () => { const first = todayPH().slice(0, 8) + '01'; const lastEnd = shift(first, -1); return {from: lastEnd.slice(0, 8) + '01', to: lastEnd}; }
+  };
+  document.querySelectorAll('[data-range]').forEach((b) => {
+    b.addEventListener('click', () => { const r = ranges[b.getAttribute('data-range')](); dash.setParams(r); });
+  });
+  const wireDate = (id, key) => {
+    document.querySelectorAll('#' + id).forEach((el) => {
+      el.addEventListener('change', () => {
+        if (el.value === '') dash.setParams({[key]: null});
+        else if (el.validity.valid) dash.setParams({[key]: el.value});
+      });
+    });
+  };
+  wireDate('f-from', 'from');
+  wireDate('f-to', 'to');
+  document.querySelectorAll('#f-search').forEach((el) => el.addEventListener('input', () => { state.search = el.value.trim().toLowerCase(); dash.draw('all_rows'); dash.draw('all_count'); }));
+  document.querySelectorAll('#f-outcome').forEach((el) => el.addEventListener('change', () => { state.outcome = el.value; dash.draw('all_rows'); dash.draw('all_count'); }));
+  document.querySelectorAll('#f-verifier').forEach((el) => el.addEventListener('change', () => { state.verifier = el.value; dash.draw('all_rows'); dash.draw('all_count'); }));
+
+  dash.onData(() => {
+    const t = dash.data('tracker');
+    const f = dash.data('freshness');
+    const p = dash.params();
+    document.querySelectorAll('#f-from').forEach((el) => { if (document.activeElement !== el) el.value = p.from || ''; });
+    document.querySelectorAll('#f-to').forEach((el) => { if (document.activeElement !== el) el.value = p.to || ''; });
+    document.querySelectorAll('[data-range]').forEach((b) => {
+      const r = ranges[b.getAttribute('data-range')]();
+      b.classList.toggle('is-on', (r.from || '') === (p.from || '') && (r.to || '') === (p.to || ''));
+    });
+    document.querySelectorAll('.tpp-sw').forEach((s) => { const i = Number(s.getAttribute('data-sw')); s.style.background = i === 3 ? 'var(--cds-chart-muted)' : dash.colors[i]; });
+    if (t.status !== 'loading') document.querySelectorAll('.dash-skeleton').forEach((el) => el.classList.remove('dash-skeleton'));
+    const failed = t.status === 'error';
+    ['#need-err', '#bars-err', '#line-err', '#all-err'].forEach((s) => document.querySelectorAll(s).forEach((el) => { el.hidden = !failed; }));
+    const fr = f.status === 'ok' && f.data && f.data[0];
+    document.querySelectorAll('#fresh-ok').forEach((el) => { el.hidden = !(fr && fr.is_updated); });
+    document.querySelectorAll('#fresh-bad').forEach((el) => { el.hidden = !(fr && !fr.is_updated); });
+    document.querySelectorAll('#alert-stale').forEach((el) => { el.hidden = !(fr && fr.stale_open > 0); });
+    document.querySelectorAll('#alert-new').forEach((el) => { el.hidden = !(fr && fr.new_not_called > 0); });
+    const needRows = t.status === 'ok' ? needList(t.data) : [];
+    document.querySelectorAll('#need-empty').forEach((el) => { el.hidden = !(t.status === 'ok' && needRows.length === 0); });
+  });
+
+  function inRange(r) { const p = dash.params(); return (!p.from || r.order_day >= p.from) && (!p.to || r.order_day <= p.to); }
+  function isNew(r) { return OPEN.test(r.tiktok_status || '') && !r.called; }
+  function isStale(r) { return OPEN.test(r.tiktok_status || '') && (!r.status_checked_ts || Date.now() - r.status_checked_ts > STALE_HOURS * 36e5); }
+  function needList(rows) {
+    return rows.filter((r) => inRange(r) && OPEN.test(r.tiktok_status || '') && !/^none/i.test(r.next_action || ''))
+      .sort((a, b) => (isNew(b) - isNew(a)) || ((b.order_ts || 0) - (a.order_ts || 0)));
+  }
+
+  const num = (name, src, field) => dash.draw(name, (el) => {
+    const d = dash.data(src);
+    el.textContent = d.status === 'ok' && d.data && d.data[0] && d.data[0][field] != null ? (typeof d.data[0][field] === 'number' ? fmtNum(d.data[0][field]) : d.data[0][field]) : '—';
+  });
+  num('need_action', 'summary', 'need_action');
+  num('need_call', 'summary', 'need_call');
+  num('never_called', 'summary', 'never_called_open');
+  num('k_need_call', 'summary', 'need_call');
+  num('k_never', 'summary', 'never_called_open');
+  num('k_confirmed', 'summary', 'confirmed');
+  num('k_denied', 'summary', 'denied');
+  num('k_noans', 'summary', 'no_answer');
+  num('k_orders', 'summary', 'orders');
+  num('k_called', 'summary', 'called');
+  num('k_canceled', 'summary', 'canceled');
+  num('last_updated_ok', 'freshness', 'last_updated');
+  num('last_updated_bad', 'freshness', 'last_updated');
+  num('stale_open', 'freshness', 'stale_open');
+  num('new_alert', 'freshness', 'new_not_called');
+  num('last_call', 'freshness', 'last_call');
+  dash.draw('stale_hours', (el) => { el.textContent = String(STALE_HOURS); });
+
+  function tag(td, cls, text) { td.append('span').attr('class', 'tpp-tag ' + cls).text(text); }
+
+  dash.draw('need_rows', (tbody) => {
+    const t = dash.data('tracker');
+    const rows = t.status === 'ok' ? needList(t.data) : [];
+    const pmap = proofsByOrder();
+    const sel = d3.select(tbody);
+    sel.selectAll('tr').remove();
+    for (const r of rows) {
+      const tr = sel.append('tr').attr('data-key', r.order_id);
+      const flags = tr.append('td').attr('class', 'tpp-nowrap');
+      if (isNew(r)) tag(flags, 'tpp-tag-new', 'NEW');
+      if (isStale(r)) tag(flags, 'tpp-tag-stale', 'NOT UPDATED');
+      if (!isNew(r) && !isStale(r)) tag(flags, 'tpp-tag-ok', 'UPDATED');
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.order_id);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.order_date);
+      tr.append('td').text(r.customer || '—');
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.contact || '—');
+      tr.append('td').text(r.product);
+      tr.append('td').attr('class', 'tpp-num').text(r.amount == null ? '—' : fmtAmt(r.amount));
+      tr.append('td').text(r.call_result || 'Not called');
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.call_date || '—');
+      tr.append('td').text(r.next_action);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.status_checked || '—');
+      tr.append('td').text(r.verified_by || '—');
+      proofCell(tr, r, pmap);
+    }
+  });
+
+  function allList(rows) {
+    const s = state.search;
+    return rows.filter((r) => {
+      if (!inRange(r)) return false;
+      if (s && ![r.order_id, r.customer, r.username, r.affiliate, r.contact].some((x) => String(x || '').toLowerCase().includes(s))) return false;
+      const o = state.outcome;
+      if (o === 'Confirmed' && !(r.call_result === 'Confirmed' || r.answer === 'YES')) return false;
+      if (o === 'Denied' && !(r.call_result === 'Denied' || r.answer === 'NO')) return false;
+      if (o === 'noanswer' && !/^(no answer|cannot be reached|wrong number)$/i.test(r.call_result || '')) return false;
+      if (o === 'notcalled' && r.called) return false;
+      if (o === 'open' && !OPEN.test(r.tiktok_status || '')) return false;
+      if (o === 'canceled' && !/^cancel/i.test(r.tiktok_status || '')) return false;
+      const v = state.verifier;
+      if (v === 'none' && r.verified_by) return false;
+      if (v && v !== 'none' && r.verified_by !== v) return false;
+      return true;
+    }).sort((a, b) => (b.order_ts || 0) - (a.order_ts || 0));
+  }
+
+  dash.draw('all_count', (el) => {
+    const t = dash.data('tracker');
+    el.textContent = t.status === 'ok' ? fmtNum(allList(t.data).length) : '—';
+  });
+
+  dash.draw('all_rows', (tbody) => {
+    const t = dash.data('tracker');
+    const rows = t.status === 'ok' ? allList(t.data) : [];
+    const pmap = proofsByOrder();
+    const sel = d3.select(tbody);
+    sel.selectAll('tr').remove();
+    for (const r of rows) {
+      const tr = sel.append('tr').attr('data-key', r.order_id);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.order_id);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.order_date);
+      tr.append('td').text(r.customer || '—');
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.contact || '—');
+      tr.append('td').text(r.affiliate || '—');
+      tr.append('td').attr('class', 'tpp-num').text(r.amount == null ? '—' : fmtAmt(r.amount));
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.tiktok_status);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.chat_sent || '—');
+      tr.append('td').text(r.call_result || 'Not called');
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.call_date || '—');
+      tr.append('td').text(r.next_action);
+      tr.append('td').text(r.verified_by || '—');
+      proofCell(tr, r, pmap);
+      tr.append('td').attr('class', 'tpp-nowrap').text(r.status_checked || '—');
+      tr.append('td').text(r.remarks || '');
+    }
+  });
+
+  const fmtDay = d3.utcFormat('%b %-d');
+  const parseDay = (s) => new Date(s + 'T00:00:00Z');
+  const keys = [['confirmed', 'Confirmed'], ['denied', 'Denied'], ['no_answer', 'No answer'], ['not_called', 'Not called']];
+  const color = (i) => (i === 3 ? 'var(--cds-chart-muted)' : dash.colors[i]);
+
+  function tipBox(el) {
+    let tip = el.querySelector('.tpp-tip');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'tpp-tip'; tip.hidden = true; el.appendChild(tip); }
+    return tip;
+  }
+  function placeTip(el, tip, event) {
+    const box = el.getBoundingClientRect();
+    let x = event.clientX - box.left + 12, y = event.clientY - box.top + 12;
+    tip.hidden = false;
+    if (x + tip.offsetWidth > box.width) x = Math.max(0, event.clientX - box.left - tip.offsetWidth - 12);
+    tip.style.left = x + 'px'; tip.style.top = Math.max(0, y) + 'px';
+  }
+
+  dash.draw('bars', (el) => {
+    const d = dash.data('daily');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data || !d.data.length) { const p = document.createElement('p'); p.className = 'tpp-note'; p.textContent = d.status === 'ok' ? 'No orders in the selected dates.' : '—'; el.appendChild(p); return; }
+    const data = d.data;
+    const W = el.clientWidth || 600, H = 260, m = {t: 10, r: 10, b: 28, l: 34};
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', 'Stacked bars of orders per order date, split into confirmed, denied, no answer and not called');
+    const x = d3.scaleBand().domain(data.map((r) => r.day)).range([m.l, W - m.r]).padding(0.2);
+    const y = d3.scaleLinear().domain([0, d3.max(data, (r) => r.total) || 1]).nice().range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'tpp-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    const stack = d3.stack().keys(keys.map((k) => k[0]))(data);
+    stack.forEach((layer, i) => {
+      svg.append('g').style('fill', color(i)).selectAll('rect').data(layer).join('rect')
+        .attr('x', (s) => x(s.data.day)).attr('width', x.bandwidth())
+        .attr('y', (s) => y(s[1])).attr('height', (s) => Math.max(0, y(s[0]) - y(s[1])));
+    });
+    const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor((W - m.l) / 56))));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(data.map((r) => r.day).filter((_, i) => i % every === 0)).tickFormat((s) => fmtDay(parseDay(s))));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('d')));
+    const tip = tipBox(el);
+    svg.append('g').selectAll('rect').data(data).join('rect').attr('x', (r) => x(r.day)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.b - m.t).attr('fill', 'transparent')
+      .on('pointermove', (event, r) => {
+        tip.replaceChildren();
+        const h = document.createElement('div'); h.className = 'tpp-tip-h'; h.textContent = d3.utcFormat('%b %-d, %Y')(parseDay(r.day)) + ' · ' + r.total + ' orders'; tip.appendChild(h);
+        keys.forEach(([k, label], i) => { const row = document.createElement('div'); const sw = document.createElement('i'); sw.className = 'tpp-sw'; sw.style.background = color(i); const tx = document.createElement('span'); tx.textContent = label + ': ' + r[k]; row.append(sw, tx); tip.appendChild(row); });
+        placeTip(el, tip, event);
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+  });
+
+  dash.draw('line', (el) => {
+    const d = dash.data('daily');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data || !d.data.length) { const p = document.createElement('p'); p.className = 'tpp-note'; p.textContent = d.status === 'ok' ? 'No orders in the selected dates.' : '—'; el.appendChild(p); return; }
+    const data = d.data;
+    const W = el.clientWidth || 600, H = 260, m = {t: 10, r: 12, b: 28, l: 40};
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', 'Line of the share of orders called, per order date');
+    const x = d3.scalePoint().domain(data.map((r) => r.day)).range([m.l + 6, W - m.r - 6]);
+    const y = d3.scaleLinear().domain([0, 100]).range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'tpp-gridline').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    svg.append('path').datum(data).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2)
+      .attr('d', d3.line().x((r) => x(r.day)).y((r) => y(r.coverage_pct)));
+    svg.append('g').style('fill', dash.colors[0]).selectAll('circle').data(data).join('circle').attr('cx', (r) => x(r.day)).attr('cy', (r) => y(r.coverage_pct)).attr('r', 3);
+    const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor((W - m.l) / 56))));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(data.map((r) => r.day).filter((_, i) => i % every === 0)).tickFormat((s) => fmtDay(parseDay(s))));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => v + '%'));
+    const tip = tipBox(el);
+    const step = data.length > 1 ? x(data[1].day) - x(data[0].day) : W;
+    svg.append('g').selectAll('rect').data(data).join('rect').attr('x', (r) => x(r.day) - step / 2).attr('width', step).attr('y', m.t).attr('height', H - m.b - m.t).attr('fill', 'transparent')
+      .on('pointermove', (event, r) => {
+        tip.replaceChildren();
+        const h = document.createElement('div'); h.className = 'tpp-tip-h'; h.textContent = d3.utcFormat('%b %-d, %Y')(parseDay(r.day)); tip.appendChild(h);
+        const a = document.createElement('div'); a.textContent = r.coverage_pct + '% called (' + r.called + ' of ' + r.total + ')'; tip.appendChild(a);
+        placeTip(el, tip, event);
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+  });
+})();
+</script>
