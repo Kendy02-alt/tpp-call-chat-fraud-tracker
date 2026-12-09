@@ -1,0 +1,312 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CONFIG } from './config';
+import { AuthError, getValues, loadSession, readProofs, signIn, signOut, type Proof, type Session } from './google';
+import {
+  allList, daily, fmtPH, freshness, isNew, isStale, needList, parseTracker, shiftDay, summary, todayPH,
+  type DateRange, type ListFilter, type Order,
+} from './tracker';
+import { CoverageLine, OutcomeBars, SERIES } from './Charts';
+import { ProofCell, ProofUpload, ProofViewer } from './Proofs';
+
+const fmtNum = (n: number) => n.toLocaleString('en-US');
+const fmtAmt = (n: number | null) => (n == null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+const RANGES: Record<string, { label: string; get: () => DateRange }> = {
+  all: { label: 'All dates', get: () => ({ from: '', to: '' }) },
+  today: { label: 'Today', get: () => ({ from: todayPH(), to: todayPH() }) },
+  '7d': { label: 'Last 7 days', get: () => ({ from: shiftDay(todayPH(), -6), to: todayPH() }) },
+  month: { label: 'This month', get: () => ({ from: todayPH().slice(0, 8) + '01', to: todayPH() }) },
+  lastmonth: {
+    label: 'Last month',
+    get: () => { const end = shiftDay(todayPH().slice(0, 8) + '01', -1); return { from: end.slice(0, 8) + '01', to: end }; },
+  },
+};
+
+type Load = { status: 'idle' | 'loading' | 'ok' | 'error'; message?: string; at?: number };
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [signErr, setSignErr] = useState('');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [proofs, setProofs] = useState<Proof[]>([]);
+  const [load, setLoad] = useState<Load>({ status: 'idle' });
+  const [proofLoad, setProofLoad] = useState<Load>({ status: 'idle' });
+  const [range, setRange] = useState<DateRange>({ from: '', to: '' });
+  const [filter, setFilter] = useState<ListFilter>({ search: '', outcome: '', verifier: '', proof: '' });
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+
+  const handleErr = useCallback((e: unknown, set: (l: Load) => void) => {
+    if (e instanceof AuthError) { signOut(null); setSession(null); setSignErr(e.message); }
+    set({ status: 'error', message: (e as Error).message });
+  }, []);
+
+  const refreshProofs = useCallback(async (s: Session) => {
+    setProofLoad((l) => ({ ...l, status: 'loading' }));
+    try { const r = await readProofs(s); setProofs(r.proofs); setProofLoad({ status: 'ok', at: Date.now() }); }
+    catch (e) { handleErr(e, setProofLoad); }
+  }, [handleErr]);
+
+  const refresh = useCallback(async (s: Session) => {
+    setLoad((l) => ({ ...l, status: 'loading' }));
+    try {
+      const values = await getValues(s, CONFIG.tracker.spreadsheetId, CONFIG.tracker.range);
+      setOrders(parseTracker(values));
+      setLoad({ status: 'ok', at: Date.now() });
+    } catch (e) { handleErr(e, setLoad); }
+    refreshProofs(s);
+  }, [handleErr, refreshProofs]);
+
+  useEffect(() => {
+    if (!session) return;
+    refresh(session);
+    const t = setInterval(() => refresh(session), CONFIG.autoRefreshMinutes * 60_000);
+    const clock = setInterval(() => setTick((n) => n + 1), 60_000); // keeps "hours since" current
+    return () => { clearInterval(t); clearInterval(clock); };
+  }, [session, refresh]);
+
+  const doSignIn = async () => {
+    setSignErr('');
+    try { setSession(await signIn('select_account')); } catch (e) { setSignErr((e as Error).message); }
+  };
+
+  const proofsByOrder = useMemo(() => {
+    const m = new Map<string, Proof[]>();
+    for (const p of proofs) { if (!m.has(p.order_id)) m.set(p.order_id, []); m.get(p.order_id)!.push(p); }
+    for (const list of m.values()) list.sort((a, b) => a.uploaded_at.localeCompare(b.uploaded_at));
+    return m;
+  }, [proofs]);
+  const proofsFor = (id: string) => proofsByOrder.get(id) || [];
+
+  const sum = useMemo(() => summary(orders, range), [orders, range]);
+  const fresh = freshness(orders, CONFIG.staleHours);
+  const days = useMemo(() => daily(orders, range), [orders, range]);
+  const needs = useMemo(() => needList(orders, range), [orders, range]);
+  const all = useMemo(() => allList(orders, range, filter, (id) => (proofsByOrder.get(id) || []).length), [orders, range, filter, proofsByOrder]);
+  const ready = load.status === 'ok' || (load.status === 'loading' && orders.length > 0);
+  const n = (v: number) => (ready ? fmtNum(v) : '—');
+
+  if (!CONFIG.googleClientId) return <Setup />;
+  if (!session) {
+    return (
+      <div className="page signin">
+        <Header />
+        <div className="panel narrow">
+          <h2>Sign in to view the tracker</h2>
+          <p>The tracker reads the Order Control Monitoring System Google Sheet with your own Google account. Use an account that has access to the sheet.</p>
+          <button type="button" className="btn primary" onClick={doSignIn}>Sign in with Google</button>
+          {signErr && <p className="err">{signErr}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  const activeRange = Object.entries(RANGES).find(([, r]) => { const g = r.get(); return g.from === range.from && g.to === range.to; })?.[0];
+
+  return (
+    <div className="page">
+      <Header>
+        <div className="who">
+          <span>{session.name || session.email}</span>
+          <button type="button" className="btn" onClick={() => refresh(session)} disabled={load.status === 'loading'}>{load.status === 'loading' ? 'Refreshing…' : 'Refresh'}</button>
+          <button type="button" className="btn" onClick={() => { signOut(session); setSession(null); setOrders([]); setProofs([]); }}>Sign out</button>
+        </div>
+      </Header>
+
+      <p className="lead">
+        <b>{n(sum.need_action)}</b> open orders need action from our end; <b>{n(sum.need_call)}</b> of them need a call, and <b>{n(sum.never_called_open)}</b> have never been called.
+      </p>
+
+      <div className="status">
+        {ready && (fresh.is_updated
+          ? <div className="pill ok"><i className="dot" /><span><strong>Updated</strong> · last update <b>{fmtPH(fresh.last_updated)}</b></span></div>
+          : <div className="pill bad"><i className="dot" /><span><strong>Not updated</strong> in over {CONFIG.staleHours} hours · last update <b>{fmtPH(fresh.last_updated)}</b></span></div>)}
+        {ready && fresh.stale_open > 0 && <div className="pill warn"><i className="dot" /><span><b>{fresh.stale_open}</b> open orders not re-checked in the last {CONFIG.staleHours} hours</span></div>}
+        {ready && fresh.new_not_called > 0 && <div className="pill bad"><i className="dot" /><span><b>{fresh.new_not_called}</b> new open orders still waiting for a first call</span></div>}
+        {ready && <div className="pill"><i className="dot muted" /><span>Latest call logged: <b>{fmtPH(fresh.last_call)}</b></span></div>}
+        {load.at && <div className="pill"><i className="dot muted" /><span>Data loaded {new Date(load.at).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })} · refreshes every {CONFIG.autoRefreshMinutes} min</span></div>}
+      </div>
+      {load.status === 'error' && <p className="err">The tracker couldn't load: {load.message}</p>}
+
+      <section className="filters" aria-label="Order date filter">
+        <label className="field">Order date from<input type="date" value={range.from} min="2025-01-01" max="2027-12-31" onChange={(e) => (e.target.value === '' || e.target.validity.valid) && setRange((r) => ({ ...r, from: e.target.value }))} /></label>
+        <label className="field">to<input type="date" value={range.to} min="2025-01-01" max="2027-12-31" onChange={(e) => (e.target.value === '' || e.target.validity.valid) && setRange((r) => ({ ...r, to: e.target.value }))} /></label>
+        {Object.entries(RANGES).map(([k, r]) => (
+          <button key={k} type="button" className={`btn ${activeRange === k ? 'on' : ''}`} onClick={() => setRange(r.get())}>{r.label}</button>
+        ))}
+      </section>
+
+      <section className="kpis">
+        <Kpi hot label="Need a call now" value={n(sum.need_call)} sub="Open orders: never called or no answer yet" />
+        <Kpi hot label="New – never called" value={n(sum.never_called_open)} sub="Open orders with no call logged" />
+        <Kpi label="Confirmed" value={n(sum.confirmed)} sub="Customer confirmed by call or chat" />
+        <Kpi label="Denied" value={n(sum.denied)} sub="Customer said they did not order" />
+        <Kpi label="No answer" value={n(sum.no_answer)} sub="No answer, unreachable or wrong number" />
+        <Kpi label="Orders tracked" value={n(sum.orders)} sub={`${n(sum.called)} called · ${n(sum.canceled)} canceled`} />
+      </section>
+
+      <section className="panel">
+        <h2>Orders that need action from our end</h2>
+        <p className="note">Open orders (awaiting shipment or collection) whose next step is not finished. <span className="tag new">NEW</span> = never called. <span className="tag stale">NOT UPDATED</span> = status not re-checked in the last {CONFIG.staleHours} hours.</p>
+        {ready && needs.length === 0 && <p className="note">No open orders need action for the selected dates.</p>}
+        <div className="tablewrap">
+          <table>
+            <thead><tr>
+              <th>Flags</th><th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Product</th>
+              <th className="num">Amount (₱)</th><th>Last call result</th><th>Call date</th><th>Next action</th><th>Status last updated</th><th>Verified by</th><th>Proof (photo / video)</th>
+            </tr></thead>
+            <tbody>
+              {needs.map((o) => (
+                <tr key={o.order_id}>
+                  <td className="nowrap">
+                    {isNew(o) && <span className="tag new">NEW</span>}
+                    {isStale(o, CONFIG.staleHours) && <span className="tag stale">NOT UPDATED</span>}
+                    {!isNew(o) && !isStale(o, CONFIG.staleHours) && <span className="tag ok">UPDATED</span>}
+                  </td>
+                  <td className="nowrap">{o.order_id}</td>
+                  <td className="nowrap">{o.order_date}</td>
+                  <td>{o.customer || '—'}</td>
+                  <td className="nowrap">{o.contact || '—'}</td>
+                  <td>{o.product}</td>
+                  <td className="num">{fmtAmt(o.amount)}</td>
+                  <td>{o.call_result || 'Not called'}</td>
+                  <td className="nowrap">{o.call_date || '—'}</td>
+                  <td>{o.next_action}</td>
+                  <td className="nowrap">{o.status_checked || '—'}</td>
+                  <td>{o.verified_by || '—'}</td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="grid2">
+        <div className="panel">
+          <h2>Orders per day by call outcome</h2>
+          <div className="legend">{SERIES.map((s) => <span key={s.key}><i className="sw" style={{ background: s.color }} />{s.label}</span>)}</div>
+          {ready ? <OutcomeBars data={days} /> : <p className="note">—</p>}
+        </div>
+        <div className="panel">
+          <h2>Call coverage per day</h2>
+          <p className="note">Share of each day's orders that received at least one call.</p>
+          {ready ? <CoverageLine data={days} /> : <p className="note">—</p>}
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>All tracked orders</h2>
+        <div className="toolbar">
+          <input type="search" className="search" placeholder="Search order ID, customer, username, affiliate or number" aria-label="Search orders"
+            value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
+          <select aria-label="Call outcome" value={filter.outcome} onChange={(e) => setFilter((f) => ({ ...f, outcome: e.target.value }))}>
+            <option value="">All outcomes</option><option value="Confirmed">Confirmed</option><option value="Denied">Denied</option>
+            <option value="noanswer">No answer / unreachable</option><option value="notcalled">Not called</option>
+            <option value="open">Open orders only</option><option value="canceled">Canceled orders</option>
+          </select>
+          <select aria-label="Verified by" value={filter.verifier} onChange={(e) => setFilter((f) => ({ ...f, verifier: e.target.value }))}>
+            <option value="">Any verifier</option><option value="KENNEDY">KENNEDY</option><option value="IAN">IAN</option><option value="none">Not verified</option>
+          </select>
+          <select aria-label="Proof" value={filter.proof} onChange={(e) => setFilter((f) => ({ ...f, proof: e.target.value }))}>
+            <option value="">Any proof</option><option value="with">With proof</option><option value="without">No proof yet</option>
+          </select>
+        </div>
+        <p className="note">Showing <b>{n(all.length)}</b> orders, newest first.
+          {proofLoad.status === 'error' && <span className="bad"> Proof list couldn't load: {proofLoad.message}</span>}
+        </p>
+        <div className="tablewrap">
+          <table>
+            <thead><tr>
+              <th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Affiliate</th><th className="num">Amount (₱)</th>
+              <th>TikTok status</th><th>Chat sent</th><th>Call result</th><th>Call date</th><th>Next action</th><th>Verified by</th>
+              <th>Proof (photo / video)</th><th>Status last updated</th><th>Remarks</th>
+            </tr></thead>
+            <tbody>
+              {all.map((o) => (
+                <tr key={o.order_id}>
+                  <td className="nowrap">{o.order_id}</td>
+                  <td className="nowrap">{o.order_date}</td>
+                  <td>{o.customer || '—'}</td>
+                  <td className="nowrap">{o.contact || '—'}</td>
+                  <td>{o.affiliate || '—'}</td>
+                  <td className="num">{fmtAmt(o.amount)}</td>
+                  <td className="nowrap">{o.tiktok_status}</td>
+                  <td className="nowrap">{o.chat_sent || '—'}</td>
+                  <td>{o.call_result || 'Not called'}</td>
+                  <td className="nowrap">{o.call_date || '—'}</td>
+                  <td>{o.next_action}</td>
+                  <td>{o.verified_by || '—'}</td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                  <td className="nowrap">{o.status_checked || '—'}</td>
+                  <td className="remarks">{o.remarks}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <details className="notes">
+        <summary>How these numbers are worked out</summary>
+        <ul>
+          <li>Source: the <a href={CONFIG.tracker.sheetUrl} target="_blank" rel="noopener noreferrer">Chat_Call_Tracker tab</a> of the Order Control Monitoring System Google Sheet, read live with your Google account.</li>
+          <li>Open order: TikTok status is Awaiting shipment, Awaiting collection or Unpaid.</li>
+          <li>Need a call now: open orders whose next action is a call (never called, or called with no answer yet).</li>
+          <li>Updated / Not updated: based on the newest "Status Checked On" time. It turns to Not updated when that is older than {CONFIG.staleHours} hours.</li>
+          <li>Proof: files are saved in the <a href={CONFIG.proofFolderUrl} target="_blank" rel="noopener noreferrer">proof folder</a> on Google Drive, and each one is logged in the <a href={CONFIG.proofs.sheetUrl} target="_blank" rel="noopener noreferrer">{CONFIG.proofs.tab} tab</a>.</li>
+          <li>The date filter uses each order's creation date (Philippine time).</li>
+        </ul>
+      </details>
+
+      {viewing && (
+        <ProofViewer orderId={viewing} proofs={proofsFor(viewing)} session={session} onClose={() => setViewing(null)} onChanged={() => refreshProofs(session)} />
+      )}
+      {adding && (
+        <ProofUpload orderId={adding} session={session} onClose={() => setAdding(null)}
+          onSaved={() => { const id = adding; setAdding(null); refreshProofs(session).then(() => setViewing(id)); }} />
+      )}
+    </div>
+  );
+}
+
+function Header({ children }: { children?: React.ReactNode }) {
+  return (
+    <header className="head">
+      <div>
+        <div className="eyebrow">Third Party Platform · TikTok Shop · Order Control</div>
+        <h1>Call &amp; Chat Tracker for Fraud Prevention</h1>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+function Kpi({ label, value, sub, hot }: { label: string; value: string; sub: string; hot?: boolean }) {
+  return (
+    <div className={`card ${hot ? 'hot' : ''}`}>
+      <div className="card-label">{label}</div>
+      <div className="card-num">{value}</div>
+      <div className="card-sub">{sub}</div>
+    </div>
+  );
+}
+
+function Setup() {
+  return (
+    <div className="page">
+      <Header />
+      <div className="panel narrow">
+        <h2>One setup step left: connect Google sign-in</h2>
+        <ol>
+          <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and create a project (or pick one).</li>
+          <li>Under APIs &amp; Services, enable the <b>Google Sheets API</b> and <b>Google Drive API</b>.</li>
+          <li>Set up the OAuth consent screen and add the people who will use the tracker as test users, or publish it.</li>
+          <li>Create Credentials → OAuth client ID → Web application, with Authorized JavaScript origin <code>https://kendy02-alt.github.io</code>.</li>
+          <li>Paste the client ID into <code>app/src/config.ts</code> (<code>googleClientId</code>) on GitHub and commit to main. The site redeploys by itself.</li>
+        </ol>
+      </div>
+    </div>
+  );
+}
