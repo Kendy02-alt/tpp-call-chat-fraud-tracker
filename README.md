@@ -1,43 +1,87 @@
 # TPP Call & Chat Tracker for Fraud Prevention
 
-A live dashboard for the Third Party Platform (TikTok Shop) order-control team. It shows which orders still need a confirmation call, which are new and have never been called, and whether the tracker is up to date. It also holds proof photos and videos for each order, so other departments can review them.
+A React web app for the Third Party Platform (TikTok Shop) order-control team. It shows:
 
-**Live dashboard:** https://claude.ai/artifact/WfNPN1qzPCqqQPuirVwCL1 (Claude artifact; access is managed in Claude)
+- which orders still need a confirmation call;
+- which orders are new and have never been called;
+- whether the tracker is up to date.
 
-## What's in the dashboard
+Each order can also hold proof photos and videos, which other departments can watch.
 
-- **Update status:** shows *Updated* or *Not updated* (no update in over 24 h), with the last update time, the latest call logged, and alerts for stale and new open orders.
+**Live site:** https://kendy02-alt.github.io/tpp-call-chat-fraud-tracker/
+
+## Where the data lives
+
+No order data is stored in this repository or on GitHub Pages. Each visitor signs in with Google, and the page reads and writes Google directly from their browser.
+
+| Data | Location |
+|---|---|
+| Orders, calls, chats, verifier | Google Sheet **Order Control Monitoring System**, tab `Chat_Call_Tracker` (read live) |
+| Proof log (one row per photo, video or link) | Google Sheet [BTY workbook](https://docs.google.com/spreadsheets/d/1qpFo7kuB3HMfa19M1T8XGmZA5pK4YgUJ1dTLAbYyrCc/edit), tab `Proofs` (created on the first save; rows are marked *Removed*, never deleted) |
+| Proof files | Google Drive folder [TPP Call & Chat Tracker – Proof Videos](https://drive.google.com/drive/folders/1Aanzrvp9ixEN_rWPqlXzHMoBDt8CHc9v) |
+
+Access follows Google sharing:
+
+- **To view the tracker:** Viewer access to the Order Control sheet.
+- **To add or remove proof:** Editor access to the BTY workbook and the proof folder.
+- **To watch proof videos:** at least Viewer access to the proof folder.
+
+All sheet IDs, the folder, the stale-hours limit and the refresh interval are set in [`app/src/config.ts`](app/src/config.ts).
+
+## Features
+
+- **Update status:** shows *Updated* or *Not updated* (no update in over 24 h) with the last update time, alerts for stale and new open orders, and the latest call logged. The page refreshes itself every 5 minutes.
 - **KPIs:** need a call now · new (never called) · confirmed · denied · no answer · orders tracked.
-- **Orders that need action:** open orders with NEW / NOT UPDATED / UPDATED tags, contact details, last call result, next action and verifier.
+- **Orders that need action:** tagged NEW / NOT UPDATED / UPDATED.
 - **Charts:** orders per day by call outcome, and call coverage per day.
-- **All tracked orders:** search plus outcome and verifier filters.
-- **Proof (photo / video):** after *Verified by*. Editors use *+ Add* to upload a photo or video (up to 20 MB) or paste a Drive link. Everyone with access can use *View* to watch it.
-- **Date filter:** applies to the whole page (Today, Last 7 days, This month, Last month, or custom dates).
+- **All tracked orders:** search, plus filters for outcome, verifier and proof.
+- **Proof (photo / video):** a column after *Verified by*. *+ Add* uploads a file (up to 200 MB) to the Drive folder or saves a link. *View* plays the proof inside the page.
+- **Date filter:** Today, Last 7 days, This month, Last month, or custom dates.
+
+## One-time setup: Google sign-in
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Sheets API** and the **Google Drive API**.
+2. Set up the **OAuth consent screen**. While the app is in *Testing*, add each user as a test user.
+3. Go to **Credentials → Create credentials → OAuth client ID → Web application**, with Authorized JavaScript origin `https://kendy02-alt.github.io`.
+4. Add the client ID in either of these places:
+   - In this repo, under **Settings → Secrets and variables → Actions → Variables**, create the variable `GOOGLE_CLIENT_ID`. Then re-run the deploy workflow.
+   - Or paste it into `googleClientId` in `app/src/config.ts` and commit.
+
+Until the client ID is set, the site shows these setup steps instead of the tracker.
+
+## Deployment
+
+On every push to `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) tests and builds `app/`, then publishes it to GitHub Pages. In **Settings → Pages**, the source must be set to **GitHub Actions**.
+
+## Local development
+
+```bash
+cd app
+npm install
+npm run dev      # http://localhost:5173/tpp-call-chat-fraud-tracker/
+npm test         # parsing and calculation tests (synthetic data only)
+```
+
+For local sign-in, add `http://localhost:5173` as an Authorized JavaScript origin as well.
 
 ## Repository layout
 
 ```
-dashboard/
-  index.html            page code (loader, calcs, drawings) — runs inside the Claude "Data" dashboard type
-  datasets/tracker.json live Google Sheets query (Chat_Call_Tracker!A4:U)
-  datasets/proofs.json  saved rows for proof uploads (data/proofs/items)
-  params.json           default date filter
-docs/
-  tracker-sheet.md      tab layout, auto formulas, data rules
-scripts/
-  hold_screening.py     MC (multiple checkout) and QLP (quantity limit) screening from a Seller Center export
+app/                   React + Vite app (deployed to GitHub Pages)
+  src/config.ts        sheet IDs, proof folder, limits
+  src/tracker.ts       parsing and calculations (tested in tracker.test.ts)
+  src/google.ts        Google sign-in, Sheets and Drive calls
+  src/App.tsx          page layout, tables, filters
+  src/Charts.tsx       bar and line charts
+  src/Proofs.tsx       proof column, upload and viewer
+dashboard/             earlier Claude artifact version (reference)
+docs/tracker-sheet.md  Chat_Call_Tracker columns, formulas and data rules
+scripts/               MC/QLP hold screening from a Seller Center export
 ```
 
-## Data source
+## Privacy and rules
 
-Google Sheet **Order Control Monitoring System**, tab `Chat_Call_Tracker`. Each viewer's own Google access loads it live. Alternatively, the owner can share their connector in the dashboard's *Sources* panel.
-
-## Privacy
-
-- This repository holds **code only**. Never commit order exports, tracker copies, customer names, phone numbers or proof videos.
-- Keep the repository **private**.
-
-## Rules
-
-- TikTok Seller Center use is read-only. No order changes, no stored credentials.
-- Fill in *Status Checked On* (column K) on every daily update, or the dashboard shows *Not updated*.
+- Never commit order exports, tracker copies, customer names, phone numbers or proof files. Keep this repository private.
+- The Pages site itself is public, but it shows no data until a person with sheet access signs in.
+- TikTok Seller Center use is read-only. No order changes, and no stored credentials.
+- Update *Status Checked On* (column K) on every daily update, or the page shows *Not updated*.
