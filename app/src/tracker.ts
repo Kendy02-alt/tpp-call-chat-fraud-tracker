@@ -104,6 +104,22 @@ export const needsAction = (o: Order) => isOpen(o) && !/^none/i.test(o.next_acti
 export interface DateRange { from: string; to: string }
 export const inRange = (o: Order, r: DateRange) => (!r.from || o.order_day >= r.from) && (!r.to || o.order_day <= r.to);
 
+/** What each summary card counts, so a card can list its orders. */
+export const KPI_LISTS: Record<string, { title: string; test: (o: Order) => boolean }> = {
+  need_call: { title: 'Need a call now', test: (o) => isOpen(o) && /^call/i.test(o.next_action || '') },
+  never_called: { title: 'New – never called', test: isNew },
+  confirmed: { title: 'Confirmed', test: isConfirmed },
+  denied: { title: 'Denied', test: isDenied },
+  no_answer: { title: 'No answer', test: isNoAnswer },
+  orders: { title: 'Orders tracked', test: () => true },
+};
+
+export function kpiList<T extends Order>(orders: T[], r: DateRange, key: string): T[] {
+  const k = KPI_LISTS[key];
+  if (!k) return [];
+  return orders.filter((o) => inRange(o, r) && k.test(o)).sort((a, b) => (b.order_ts || 0) - (a.order_ts || 0));
+}
+
 export function summary(orders: Order[], r: DateRange) {
   const rows = orders.filter((o) => inRange(o, r));
   return {

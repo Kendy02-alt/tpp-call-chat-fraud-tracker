@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -34,6 +34,7 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [bty, setBty] = useState<BtyTables | null>(null);
   const [report, setReport] = useState<ReportStatus | null>(null);
+  const [kpiOpen, setKpiOpen] = useState<string | null>(null);
   const [query, setQuery] = useState(() => { try { return decodeURIComponent((location.hash.match(/order=([^&]*)/) || [])[1] || ''); } catch { return ''; } });
   const finderRef = useRef<HTMLInputElement>(null);
   const [proofs, setProofs] = useState<Proof[]>([]);
@@ -214,12 +215,12 @@ export default function App() {
       </section>
 
       <section className="kpis">
-        <Kpi hot label="Need a call now" value={n(sum.need_call)} sub="Open orders: never called or no answer yet" />
-        <Kpi hot label="New – never called" value={n(sum.never_called_open)} sub="Open orders with no call logged" />
-        <Kpi label="Confirmed" value={n(sum.confirmed)} sub="Customer confirmed by call or chat" />
-        <Kpi label="Denied" value={n(sum.denied)} sub="Customer said they did not order" />
-        <Kpi label="No answer" value={n(sum.no_answer)} sub="No answer, unreachable or wrong number" />
-        <Kpi label="Orders tracked" value={n(sum.orders)} sub={`${n(sum.called)} called · ${n(sum.canceled)} canceled`} />
+        <Kpi hot label="Need a call now" value={n(sum.need_call)} sub="Open orders: never called or no answer yet" onOpen={() => setKpiOpen('need_call')} />
+        <Kpi hot label="New – never called" value={n(sum.never_called_open)} sub="Open orders with no call logged" onOpen={() => setKpiOpen('never_called')} />
+        <Kpi label="Confirmed" value={n(sum.confirmed)} sub="Customer confirmed by call or chat" onOpen={() => setKpiOpen('confirmed')} />
+        <Kpi label="Denied" value={n(sum.denied)} sub="Customer said they did not order" onOpen={() => setKpiOpen('denied')} />
+        <Kpi label="No answer" value={n(sum.no_answer)} sub="No answer, unreachable or wrong number" onOpen={() => setKpiOpen('no_answer')} />
+        <Kpi label="Orders tracked" value={n(sum.orders)} sub={`${n(sum.called)} called · ${n(sum.canceled)} canceled`} onOpen={() => setKpiOpen('orders')} />
       </section>
 
       <section className="panel">
@@ -339,6 +340,15 @@ export default function App() {
         </ul>
       </details>
 
+      {kpiOpen && KPI_LISTS[kpiOpen] && (
+        <KpiOrders
+          title={KPI_LISTS[kpiOpen].title}
+          rows={kpiList(merged, range, kpiOpen)}
+          rangeLabel={range.from || range.to ? `Orders dated ${range.from || 'the start'} to ${range.to || 'today'}` : 'All order dates'}
+          onClose={() => setKpiOpen(null)}
+          onOrder={(id) => { setKpiOpen(null); openOrder(id); }}
+        />
+      )}
       {viewing && (
         <ProofViewer orderId={viewing} proofs={proofsFor(viewing)} session={session} onClose={() => setViewing(null)} onChanged={() => refreshProofs(session)} />
       )}
@@ -362,12 +372,49 @@ function Header({ children }: { children?: React.ReactNode }) {
   );
 }
 
-function Kpi({ label, value, sub, hot }: { label: string; value: string; sub: string; hot?: boolean }) {
+function Kpi({ label, value, sub, hot, onOpen }: { label: string; value: string; sub: string; hot?: boolean; onOpen?: () => void }) {
   return (
-    <div className={`card ${hot ? 'hot' : ''}`}>
+    <button type="button" className={`card card-btn ${hot ? 'hot' : ''}`} onClick={onOpen} title={`Show the ${label.toLowerCase()} orders`}>
       <div className="card-label">{label}</div>
       <div className="card-num">{value}</div>
       <div className="card-sub">{sub}</div>
+    </button>
+  );
+}
+
+function KpiOrders({ title, rows, rangeLabel, onClose, onOrder }: {
+  title: string; rows: Order[]; rangeLabel: string; onClose: () => void; onOrder: (id: string) => void;
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-box">
+        <div className="modal-head">
+          <h2>{title} · {rows.length.toLocaleString('en-US')} order{rows.length === 1 ? '' : 's'}</h2>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </div>
+        <p className="note">{rangeLabel}. Newest first. Click an order ID for its full details.</p>
+        {rows.length === 0 ? <p className="note">No orders here for the selected dates.</p> : (
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Order ID</th><th>Customer name</th><th>Contact number</th></tr></thead>
+              <tbody>
+                {rows.map((o) => (
+                  <tr key={o.order_id}>
+                    <td className="nowrap"><button type="button" className="idlink" onClick={() => onOrder(o.order_id)}>{o.order_id}</button></td>
+                    <td>{o.customer || '—'}</td>
+                    <td className="nowrap">{o.contact || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

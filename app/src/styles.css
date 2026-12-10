@@ -127,3 +127,6 @@ kbd { font: 11px var(--sans); border: 1px solid var(--line); border-bottom-width
 .kv-l { font-size: 11.5px; color: var(--muted); }
 .kv-v { font-size: 13px; word-break: break-word; }
 a.mini { text-decoration: none; display: inline-block; }
+.card-btn { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.card-btn:hover, .card-btn:focus-visible { border-color: var(--fg, currentColor); }
+.modal-head h2 { margin: 0; font-size: 16px; }
