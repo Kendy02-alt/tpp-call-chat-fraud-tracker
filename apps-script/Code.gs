@@ -26,6 +26,8 @@ var MAX_UPLOAD_MB = 25;
 // BTY workbook tabs read live so call results typed there show on the site without a manual sync.
 var BTY_HOLD_TAB = 'HOLD_FOR_VERIFICATION';
 var BTY_REGISTER_TAB = 'CALL_RECON_REGISTER';
+// The site's "last update" follows this report's "Report generated (PHT)" line.
+var REPORT_TAB = 'FULFILLMENT_HOLD_REPORT';
 
 /** Run once from the editor: creates PINs (if missing) and the Proofs tab. */
 function setup() {
@@ -54,7 +56,7 @@ function doPost(e) {
     }
     switch (req.action) {
       case 'data':
-        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), loadedAt: new Date().toISOString() });
+        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), report: readReport_(), loadedAt: new Date().toISOString() });
       case 'proofs':
         return json_({ ok: true, role: role, proofs: readProofs_() });
       case 'addProof':
@@ -83,6 +85,20 @@ function readTracker_() {
 }
 
 /** HOLD_FOR_VERIFICATION and CALL_RECON_REGISTER of this workbook: header row + order rows (display values). */
+function readReport_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(REPORT_TAB);
+  if (!sh) return null;
+  var v = sh.getRange(1, 1, Math.min(40, sh.getMaxRows()), 2).getDisplayValues();
+  var out = {};
+  for (var i = 0; i < v.length; i++) {
+    var k = String(v[i][0]).trim();
+    if (k === 'Report generated (PHT)') out.generated = String(v[i][1]).trim();
+    else if (k === 'Report ID') out.reportId = String(v[i][1]).trim();
+    else if (k === 'Session') out.session = String(v[i][1]).trim();
+  }
+  return out.generated ? out : null;
+}
+
 function readBty_() {
   var ss = SpreadsheetApp.getActive();
   return { hold: table_(ss.getSheetByName(BTY_HOLD_TAB), 18), register: table_(ss.getSheetByName(BTY_REGISTER_TAB), 22) };
