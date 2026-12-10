@@ -109,3 +109,21 @@ details.notes { font-size: 12.5px; color: var(--muted); }
 details.notes ul { margin: 6px 0 0 18px; padding: 0; }
 code { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .signin .panel { gap: 12px; }
+.tag.bty { color: var(--c-confirmed); }
+.dot.ok-dot { background: var(--c-confirmed); }
+.idlink { font: inherit; color: var(--c-confirmed); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
+.idlink:hover { text-decoration: underline; }
+.finder { border-color: var(--c-confirmed); }
+.finder-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.search.big { font-size: 16px; padding: 10px 12px; flex: 1 1 320px; }
+kbd { font: 11px var(--sans); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+.order-results { display: flex; flex-direction: column; gap: 12px; }
+.order-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+.order-card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 6px 0 0; }
+.order-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.order-id { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; }
+.kv.wide { grid-column: 1 / -1; }
+.kv-l { font-size: 11.5px; color: var(--muted); }
+.kv-v { font-size: 13px; word-break: break-word; }
+a.mini { text-decoration: none; display: inline-block; }

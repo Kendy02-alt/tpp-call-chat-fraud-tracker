@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, isNew, isStale, needList, parseTracker, shiftDay, summary, todayPH,
-  type DateRange, type ListFilter, type Order,
+  allList, daily, fmtPH, freshness, isNew, isStale, mergeBty, needList, parseTracker, shiftDay, summary, todayPH,
+  type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
+import { OrderFinder } from './OrderFinder';
 import { CoverageLine, OutcomeBars, SERIES } from './Charts';
 import { ProofCell, ProofUpload, ProofViewer } from './Proofs';
 
@@ -31,6 +32,9 @@ export default function App() {
   const [nameInput, setNameInput] = useState(() => loadSession()?.name || '');
   const [checking, setChecking] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [bty, setBty] = useState<BtyTables | null>(null);
+  const [query, setQuery] = useState(() => { try { return decodeURIComponent((location.hash.match(/order=([^&]*)/) || [])[1] || ''); } catch { return ''; } });
+  const finderRef = useRef<HTMLInputElement>(null);
   const [proofs, setProofs] = useState<Proof[]>([]);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   const [proofLoad, setProofLoad] = useState<Load>({ status: 'idle' });
@@ -56,6 +60,7 @@ export default function App() {
     try {
       const r = await fetchData(s.pin);
       setOrders(parseTracker(r.tracker));
+      setBty(r.bty || null);
       setProofs(r.proofs);
       setLoad({ status: 'ok', at: Date.now() });
       setProofLoad({ status: 'ok', at: Date.now() });
@@ -83,6 +88,7 @@ export default function App() {
       const s: Session = { pin, role: r.role, name };
       saveSession(s);
       setOrders(parseTracker(r.tracker));
+      setBty(r.bty || null);
       setProofs(r.proofs);
       setLoad({ status: 'ok', at: Date.now() });
       setProofLoad({ status: 'ok', at: Date.now() });
@@ -100,11 +106,41 @@ export default function App() {
   }, [proofs]);
   const proofsFor = (id: string) => proofsByOrder.get(id) || [];
 
-  const sum = useMemo(() => summary(orders, range), [orders, range]);
-  const fresh = freshness(orders, CONFIG.staleHours);
-  const days = useMemo(() => daily(orders, range), [orders, range]);
-  const needs = useMemo(() => needList(orders, range), [orders, range]);
-  const all = useMemo(() => allList(orders, range, filter, (id) => (proofsByOrder.get(id) || []).length), [orders, range, filter, proofsByOrder]);
+  const merged: MergedOrder[] = useMemo(() => mergeBty(orders, bty), [orders, bty]);
+  const searchable: MergedOrder[] = useMemo(() => mergeBty(orders, bty, { all: true }), [orders, bty]);
+  const btyOnly = merged.filter((o) => o.source === 'bty').length;
+  const btyFilled = merged.filter((o) => o.from_bty).length;
+  const sum = useMemo(() => summary(merged, range), [merged, range]);
+  const fresh = freshness(merged, CONFIG.staleHours);
+  const days = useMemo(() => daily(merged, range), [merged, range]);
+  const needs = useMemo(() => needList(merged, range), [merged, range]);
+  const all = useMemo(() => allList(merged, range, filter, (id) => (proofsByOrder.get(id) || []).length), [merged, range, filter, proofsByOrder]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const q = query.trim();
+      const url = location.pathname + location.search + (q ? `#order=${encodeURIComponent(q)}` : '');
+      history.replaceState(null, '', url);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { e.preventDefault(); finderRef.current?.focus(); finderRef.current?.select(); }
+    };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, []);
+
+  const openOrder = (id: string) => {
+    setQuery(id);
+    requestAnimationFrame(() => document.getElementById('find-order')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const idButton = (id: string) => (
+    <button type="button" className="idlink" onClick={() => openOrder(id)} title="Open order details">{id}</button>
+  );
   const ready = load.status === 'ok' || (load.status === 'loading' && orders.length > 0);
   const n = (v: number) => (ready ? fmtNum(v) : '—');
 
@@ -149,9 +185,13 @@ export default function App() {
         {ready && fresh.stale_open > 0 && <div className="pill warn"><i className="dot" /><span><b>{fresh.stale_open}</b> open orders not re-checked in the last {CONFIG.staleHours} hours</span></div>}
         {ready && fresh.new_not_called > 0 && <div className="pill bad"><i className="dot" /><span><b>{fresh.new_not_called}</b> new open orders still waiting for a first call</span></div>}
         {ready && <div className="pill"><i className="dot muted" /><span>Latest call logged: <b>{fmtPH(fresh.last_call)}</b></span></div>}
+        {ready && bty && <div className="pill"><i className="dot ok-dot" /><span>BTY workbook read live{btyFilled ? <> · <b>{btyFilled}</b> call results taken from BTY</> : ''}{btyOnly ? <> · <b>{btyOnly}</b> hold-list orders not yet in the tracker tab</> : ''}</span></div>}
         {load.at && <div className="pill"><i className="dot muted" /><span>Data loaded {new Date(load.at).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })} · refreshes every {CONFIG.autoRefreshMinutes} min</span></div>}
       </div>
       {load.status === 'error' && <p className="err">The tracker couldn't load: {load.message}</p>}
+
+      <OrderFinder ref={finderRef} query={query} setQuery={setQuery} orders={searchable} ready={ready}
+        proofsFor={proofsFor} canEdit={canEdit} onView={(id) => setViewing(id)} onAdd={(id) => setAdding(id)} />
 
       <section className="filters" aria-label="Order date filter">
         <label className="field">Order date from<input type="date" value={range.from} min="2025-01-01" max="2027-12-31" onChange={(e) => (e.target.value === '' || e.target.validity.valid) && setRange((r) => ({ ...r, from: e.target.value }))} /></label>
@@ -187,14 +227,16 @@ export default function App() {
                     {isNew(o) && <span className="tag new">NEW</span>}
                     {isStale(o, CONFIG.staleHours) && <span className="tag stale">NOT UPDATED</span>}
                     {!isNew(o) && !isStale(o, CONFIG.staleHours) && <span className="tag ok">UPDATED</span>}
+                    {o.source === 'bty' && <span className="tag bty">FROM BTY</span>}
+                    {o.from_bty && o.source !== 'bty' && <span className="tag bty">BTY RESULT</span>}
                   </td>
-                  <td className="nowrap">{o.order_id}</td>
+                  <td className="nowrap">{idButton(o.order_id)}</td>
                   <td className="nowrap">{o.order_date}</td>
                   <td>{o.customer || '—'}</td>
                   <td className="nowrap">{o.contact || '—'}</td>
                   <td>{o.product}</td>
                   <td className="num">{fmtAmt(o.amount)}</td>
-                  <td>{o.call_result || 'Not called'}</td>
+                  <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
                   <td className="nowrap">{o.call_date || '—'}</td>
                   <td>{o.next_action}</td>
                   <td className="nowrap">{o.status_checked || '—'}</td>
@@ -250,7 +292,7 @@ export default function App() {
             <tbody>
               {all.map((o) => (
                 <tr key={o.order_id}>
-                  <td className="nowrap">{o.order_id}</td>
+                  <td className="nowrap">{idButton(o.order_id)}{o.source === 'bty' && <span className="tag bty">FROM BTY</span>}</td>
                   <td className="nowrap">{o.order_date}</td>
                   <td>{o.customer || '—'}</td>
                   <td className="nowrap">{o.contact || '—'}</td>
@@ -258,7 +300,7 @@ export default function App() {
                   <td className="num">{fmtAmt(o.amount)}</td>
                   <td className="nowrap">{o.tiktok_status}</td>
                   <td className="nowrap">{o.chat_sent || '—'}</td>
-                  <td>{o.call_result || 'Not called'}</td>
+                  <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
                   <td className="nowrap">{o.call_date || '—'}</td>
                   <td>{o.next_action}</td>
                   <td>{o.verified_by || '—'}</td>
@@ -275,7 +317,8 @@ export default function App() {
       <details className="notes">
         <summary>How these numbers are worked out</summary>
         <ul>
-          <li>Source: the Chat_Call_Tracker tab of the Order Control Monitoring System Google Sheet, read live through the tracker's Apps Script.</li>
+          <li>Source: the Chat_Call_Tracker tab of the Order Control Monitoring System Google Sheet, plus the BTY workbook's HOLD_FOR_VERIFICATION and CALL_RECON_REGISTER tabs, all read live through the tracker's Apps Script.</li>
+          <li>BTY merge: when the tracker has no call result (or only "no answer") and BTY records Customer confirmed, Customer denied or No answer, BTY's result is used and marked "(BTY)". Orders on BTY's hold list that are not in the tracker tab yet are added and tagged FROM BTY. If the two disagree (confirmed vs denied), the order shows "CHECK: RESULTS DIFFER".</li>
           <li>Open order: TikTok status is Awaiting shipment, Awaiting collection or Unpaid.</li>
           <li>Need a call now: open orders whose next action is a call (never called, or called with no answer yet).</li>
           <li>Updated / Not updated: based on the newest "Status Checked On" time. It turns to Not updated when that is older than {CONFIG.staleHours} hours.</li>

@@ -2,6 +2,7 @@
 // Requests are sent as text/plain so the browser sends them directly, without a CORS preflight.
 
 import { CONFIG } from './config';
+import type { BtyTables } from './tracker';
 
 export type Role = 'view' | 'edit';
 
@@ -62,7 +63,7 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export async function fetchData(pin: string) {
-  return call<{ role: Role; tracker: string[][]; proofs: Proof[]; loadedAt: string }>({ action: 'data', pin });
+  return call<{ role: Role; tracker: string[][]; proofs: Proof[]; bty?: BtyTables; loadedAt: string }>({ action: 'data', pin });
 }
 
 export async function fetchProofs(pin: string) {

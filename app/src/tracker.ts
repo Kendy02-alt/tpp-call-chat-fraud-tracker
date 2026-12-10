@@ -153,7 +153,7 @@ export function daily(orders: Order[], r: DateRange): DayRow[] {
     .map((d) => ({ ...d, coverage_pct: d.total ? Math.round((d.called / d.total) * 1000) / 10 : 0 }));
 }
 
-export function needList(orders: Order[], r: DateRange): Order[] {
+export function needList<T extends Order>(orders: T[], r: DateRange): T[] {
   return orders
     .filter((o) => inRange(o, r) && needsAction(o))
     .sort((a, b) => Number(isNew(b)) - Number(isNew(a)) || (b.order_ts || 0) - (a.order_ts || 0));
@@ -161,7 +161,7 @@ export function needList(orders: Order[], r: DateRange): Order[] {
 
 export interface ListFilter { search: string; outcome: string; verifier: string; proof: string }
 
-export function allList(orders: Order[], r: DateRange, f: ListFilter, proofCount: (id: string) => number): Order[] {
+export function allList<T extends Order>(orders: T[], r: DateRange, f: ListFilter, proofCount: (id: string) => number): T[] {
   const s = f.search.trim().toLowerCase();
   return orders
     .filter((o) => {
@@ -193,3 +193,202 @@ export const shiftDay = (iso: string, days: number) => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
+
+/* ---------------- BTY workbook (live) ---------------- */
+
+export interface BtyTables { hold?: string[][]; register?: string[][] }
+
+export interface BtyInfo {
+  case_status: string;
+  outcome: string;
+  result: string;
+  release: string;
+  next: string;
+  risk: string;
+  verif_status: string;
+  verified_by: string;
+  verified_at: string;
+  note: string;
+  monitoring: string;
+  tiktok_status: string;
+  last_call: string;
+  on_hold_list: boolean;
+  conflict: string;
+}
+
+export interface MergedOrder extends Order {
+  source: 'tracker' | 'bty';
+  from_bty: boolean; // call result taken from BTY because the tracker had none or only "no answer"
+  bty: BtyInfo | null;
+}
+
+const norm = (h: string) => String(h || '').replace(/[✎]/g, '').replace(/\(.*?\)/g, '').trim().toLowerCase();
+
+function indexer(header: string[]) {
+  const hs = header.map(norm);
+  return (...names: string[]) => {
+    for (const n of names) { const i = hs.findIndex((h) => h.startsWith(n)); if (i >= 0) return i; }
+    return -1;
+  };
+}
+
+function rowsById(table?: string[][]) {
+  const m = new Map<string, (k: number) => string>();
+  if (!table || table.length < 2) return { m, find: indexer([]) };
+  const find = indexer(table[0]);
+  for (const r of table.slice(1)) {
+    const id = String(r[0] || '').trim();
+    if (/^\d{15,}$/.test(id)) m.set(id, (k: number) => (k >= 0 && r[k] != null ? String(r[k]).trim() : ''));
+  }
+  return { m, find };
+}
+
+const OUTCOME_MAP: Record<string, string> = {
+  'CUSTOMER CONFIRMED': 'Confirmed',
+  'CUSTOMER DENIED': 'Denied',
+  'NO ANSWER / UNREACHABLE': 'No Answer',
+};
+
+export function nextActionFor(o: Pick<Order, 'tiktok_status' | 'called' | 'call_result' | 'answer'>): string {
+  if (/^cancel/i.test(o.tiktok_status || '')) return 'None: order canceled';
+  if (/in transit|delivered|completed/i.test(o.tiktok_status || '')) return 'None: already shipped';
+  if (o.call_result === 'Denied' || o.answer === 'NO') return 'Customer denied: cancel and document';
+  if (o.call_result === 'Confirmed' || o.answer === 'YES') return 'Confirmed: release for shipping';
+  if (o.called && !o.call_result) return 'Record the call result';
+  if (o.called) return `Call again: ${o.call_result}`;
+  return 'Call the customer';
+}
+
+function statusFromMonitoring(m: string, caseStatus: string): string {
+  if (/cancel/i.test(m)) return 'Canceled';
+  if (/delivered/i.test(m)) return 'Delivered';
+  if (/in transit/i.test(m)) return 'In transit';
+  if (/^closed - (canceled|denied)/i.test(caseStatus)) return 'Canceled';
+  if (/unresolved|outstanding/i.test(m) || /^outstanding/i.test(caseStatus)) return 'Awaiting shipment';
+  return '';
+}
+
+/**
+ * Overlays the BTY workbook (live) on the tracker rows:
+ * - attaches case status, call outcome, release authorization, risk flag, verifier and note;
+ * - fills a missing call result, or replaces "no answer", with BTY's derived outcome;
+ * - adds orders that are on BTY's hold list but not yet in the tracker.
+ */
+export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: boolean } = {}): MergedOrder[] {
+  const reg = rowsById(bty?.register);
+  const hold = rowsById(bty?.hold);
+  const R = {
+    result: reg.find('latest call result'), verif: reg.find('verification status'), last: reg.find('last call date'),
+    outcome: reg.find('call outcome'), tiktok: reg.find('current tiktok order status'), release: reg.find('release authorization'),
+    caseS: reg.find('case status'), next: reg.find('next action'), risk: reg.find('risk flag'),
+    name: reg.find('customer name'), contact: reg.find('contact number'), affiliate: reg.find('affiliate'), amount: reg.find('order amount'),
+  };
+  const H = {
+    date: hold.find('order date'), user: hold.find('tiktok username'), name: hold.find('customer name'), contact: hold.find('contact number'),
+    product: hold.find('product'), amount: hold.find('order amount'), affiliate: hold.find('affiliate'), risk: hold.find('risk flag'),
+    verif: hold.find('verification status'), result: hold.find('call result'), by: hold.find('verified by'), at: hold.find('verification timestamp'),
+    release: hold.find('release authorization'), monitoring: hold.find('current monitoring status'), note: hold.find('note'),
+  };
+
+  const info = (id: string): BtyInfo | null => {
+    const r = reg.m.get(id);
+    const h = hold.m.get(id);
+    if (!r && !h) return null;
+    const g = (fr: ((k: number) => string) | undefined, k: number) => (fr ? fr(k) : '');
+    return {
+      case_status: g(r, R.caseS), outcome: g(r, R.outcome), result: g(h, H.result) || g(r, R.result),
+      release: g(h, H.release) || g(r, R.release), next: g(r, R.next), risk: g(h, H.risk) || g(r, R.risk),
+      verif_status: g(h, H.verif) || g(r, R.verif), verified_by: g(h, H.by), verified_at: g(h, H.at), note: g(h, H.note),
+      monitoring: g(h, H.monitoring), tiktok_status: g(r, R.tiktok), last_call: g(r, R.last), on_hold_list: !!h, conflict: '',
+    };
+  };
+
+  const out: MergedOrder[] = orders.map((o) => {
+    const b = info(o.order_id);
+    const m: MergedOrder = { ...o, source: 'tracker', from_bty: false, bty: b };
+    if (!b) return m;
+    const mapped = OUTCOME_MAP[b.outcome.toUpperCase()] || '';
+    const conclusive = (x: string) => x === 'Confirmed' || x === 'Denied';
+    if (mapped && (!o.call_result || (isNoAnswer(o) && conclusive(mapped)))) {
+      m.call_result = mapped;
+      m.called = true;
+      if (!m.call_date) m.call_date = b.verified_at || b.last_call;
+      m.from_bty = true;
+    } else if (mapped && conclusive(mapped) && conclusive(o.call_result) && mapped !== o.call_result) {
+      b.conflict = `Tracker says ${o.call_result}; BTY says ${mapped}`;
+    }
+    if (!m.verified_by && b.verified_by) m.verified_by = b.verified_by;
+    if (!m.tiktok_status) m.tiktok_status = b.tiktok_status || statusFromMonitoring(b.monitoring, b.case_status);
+    if (m.from_bty || !o.next_action) m.next_action = nextActionFor(m);
+    return m;
+  });
+
+  // Orders on BTY's hold list that the tracker doesn't have yet.
+  const known = new Set(orders.map((o) => o.order_id));
+  const minDay = orders.reduce((d, o) => (o.order_day && (!d || o.order_day < d) ? o.order_day : d), '');
+  for (const [id, h] of hold.m) {
+    if (known.has(id)) continue;
+    const b = info(id)!;
+    const r = reg.m.get(id);
+    const od = h(H.date);
+    const day = phDay(od);
+    if (!opts.all && minDay && day && day < minDay) continue;
+    const mapped = OUTCOME_MAP[b.outcome.toUpperCase()] || '';
+    const amt = Number((h(H.amount) || (r ? r(R.amount) : '')).replace(/[^0-9.-]/g, ''));
+    const o: MergedOrder = {
+      order_id: id, order_day: day, order_date: od, order_ts: phTimestamp(od),
+      customer: h(H.name) || (r ? r(R.name) : ''), contact: h(H.contact) || (r ? r(R.contact) : ''), username: h(H.user),
+      affiliate: h(H.affiliate) || (r ? r(R.affiliate) : ''), product: h(H.product),
+      amount: Number.isFinite(amt) && amt ? amt : null,
+      tiktok_status: b.tiktok_status || statusFromMonitoring(b.monitoring, b.case_status),
+      status_checked: '', status_checked_ts: null, chat_sent: '', replied: false, answer: '',
+      called: !!mapped, call_date: mapped ? b.verified_at || b.last_call : '', call_ts: null, call_result: mapped,
+      call_check: '', next_action: '', remarks: b.note ? `From BTY hold list. ${b.note}` : 'From BTY hold list (not yet in the tracker tab).',
+      verified_by: b.verified_by, source: 'bty', from_bty: !!mapped, bty: b,
+    };
+    o.next_action = nextActionFor(o);
+    out.push(o);
+    known.add(id);
+  }
+
+  // For search only: every other order in BTY's call register (older cases included).
+  if (opts.all) {
+    for (const [id, r] of reg.m) {
+      if (known.has(id)) continue;
+      const b = info(id)!;
+      const mapped = OUTCOME_MAP[b.outcome.toUpperCase()] || '';
+      const amt = Number(r(R.amount).replace(/[^0-9.-]/g, ''));
+      const o: MergedOrder = {
+        order_id: id, order_day: '', order_date: '', order_ts: null,
+        customer: r(R.name), contact: r(R.contact), username: '', affiliate: r(R.affiliate), product: '',
+        amount: Number.isFinite(amt) && amt ? amt : null,
+        tiktok_status: b.tiktok_status || statusFromMonitoring('', b.case_status),
+        status_checked: '', status_checked_ts: null, chat_sent: '', replied: false, answer: '',
+        called: !!mapped, call_date: mapped ? b.last_call : '', call_ts: null, call_result: mapped,
+        call_check: '', next_action: '', remarks: 'From BTY call register only.',
+        verified_by: '', source: 'bty', from_bty: !!mapped, bty: b,
+      };
+      o.next_action = nextActionFor(o);
+      out.push(o);
+    }
+  }
+  return out;
+}
+
+/** Splits pasted text into order-ID search terms (digits only, at least 4). */
+export function orderTerms(q: string): string[] {
+  return [...new Set((q.match(/\d{4,}/g) || []).map((t) => t.trim()))];
+}
+
+export function findOrders<T extends Order>(orders: T[], q: string, limit = 25): T[] {
+  const terms = orderTerms(q);
+  if (!terms.length) return [];
+  const exact: T[] = [];
+  const partial: T[] = [];
+  for (const o of orders) {
+    if (terms.includes(o.order_id)) exact.push(o);
+    else if (terms.some((t) => o.order_id.includes(t))) partial.push(o);
+  }
+  const ord = (a: T, b: T) => (b.order_ts || 0) - (a.order_ts || 0);
+  return [...exact.sort(ord), ...partial.sort(ord)].slice(0, limit);
+}

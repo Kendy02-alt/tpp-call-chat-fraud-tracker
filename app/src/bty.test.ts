@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { findOrders, mergeBty, orderTerms, parseTracker } from './tracker';
+
+const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
+const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
+const tracker = [H, row('580000000000000001'), row('580000000000000002', { 'Call Result': 'No Answer', Called: 'TRUE' }), row('580000000000000003', { 'Call Result': 'Confirmed', Called: 'TRUE' })];
+const REG = ['Order ID','Order Date','Affiliate Username','Order Amount','Risk Flag','Latest Call Result','Verification Status','Last Call Date','Call Outcome (derived)','Current TikTok Order Status','TikTok Status Last Checked','Release Authorization','Priority','Group','Case Status','Next Action','Record Check / Conflicts','Customer Name (restricted)','Contact Number (restricted)','First Seen','On HOLD_FOR_VERIFICATION?','Cancellation Initiator'];
+const reg = (id: string, outcome: string, caseS = 'OUTSTANDING') => REG.map((h) => (h === 'Order ID' ? id : h.startsWith('Call Outcome') ? outcome : h === 'Case Status' ? caseS : ''));
+const HOLD = ['Order ID','Order Date','TikTok Username','Customer Name','Contact Number','Product / Quantity','Order Amount','Affiliate','Risk Flag(s)','✎ Verification Status','Fulfillment Recommendation','✎ Call Result','✎ Verified By','✎ Verification Timestamp','✎ Release Authorization','✎ Fulfillment Status','Current Monitoring Status','✎ NOTE'];
+const hold = (id: string, o: Partial<Record<string, string>>) => HOLD.map((h) => (h === 'Order ID' ? id : o[h] ?? ''));
+
+describe('mergeBty', () => {
+  const orders = parseTracker(tracker);
+  const bty = {
+    register: [REG, reg('580000000000000001', 'CUSTOMER DENIED'), reg('580000000000000002', 'CUSTOMER CONFIRMED'), reg('580000000000000003', 'CUSTOMER DENIED')],
+    hold: [HOLD, hold('580000000000000009', { 'Order Date': '12/09/2026 09:00 AM', 'Customer Name': 'Juan', 'Order Amount': '₱1,299.00', 'Current Monitoring Status': 'UNRESOLVED: awaiting call' }),
+      hold('580000000000000001', { '✎ Verified By': 'KENNEDY', '✎ Verification Timestamp': '11:50 AM' })],
+  };
+  const m = mergeBty(orders, bty);
+  const by = (id: string) => m.find((o) => o.order_id === id)!;
+  it('fills a missing result from BTY', () => {
+    expect(by('580000000000000001').call_result).toBe('Denied');
+    expect(by('580000000000000001').from_bty).toBe(true);
+    expect(by('580000000000000001').verified_by).toBe('KENNEDY');
+    expect(by('580000000000000001').next_action).toBe('Customer denied: cancel and document');
+  });
+  it('replaces no answer with a conclusive BTY result', () => {
+    expect(by('580000000000000002').call_result).toBe('Confirmed');
+  });
+  it('flags a conflict instead of overwriting', () => {
+    expect(by('580000000000000003').call_result).toBe('Confirmed');
+    expect(by('580000000000000003').bty?.conflict).toMatch(/Denied/);
+  });
+  it('adds hold-list orders missing from the tracker', () => {
+    const o = by('580000000000000009');
+    expect(o.source).toBe('bty');
+    expect(o.customer).toBe('Juan');
+    expect(o.amount).toBe(1299);
+    expect(o.next_action).toBe('Call the customer');
+  });
+  it('search mode also includes register-only and older orders', () => {
+    const b2 = { ...bty, register: [...bty.register, reg('570000000000000077', 'NO ANSWER / UNREACHABLE', 'CLOSED - CANCELED, NOT VERIFIED')],
+      hold: [...bty.hold, hold('570000000000000088', { 'Order Date': '10/01/2026 09:00 AM' })] };
+    expect(mergeBty(orders, b2).some((o) => o.order_id.startsWith('5700'))).toBe(false);
+    const all = mergeBty(orders, b2, { all: true });
+    expect(all.find((o) => o.order_id === '570000000000000077')?.call_result).toBe('No Answer');
+    expect(all.some((o) => o.order_id === '570000000000000088')).toBe(true);
+  });
+  it('works without BTY data', () => {
+    expect(mergeBty(orders, null)).toHaveLength(3);
+  });
+});
+
+describe('order search', () => {
+  const orders = parseTracker(tracker);
+  it('parses pasted lists', () => {
+    expect(orderTerms('580000000000000001, 580000000000000002\n0003 ab 12')).toEqual(['580000000000000001', '580000000000000002', '0003']);
+  });
+  it('finds exact and partial matches', () => {
+    expect(findOrders(orders, '580000000000000002').map((o) => o.order_id)).toEqual(['580000000000000002']);
+    expect(findOrders(orders, '0003').map((o) => o.order_id)).toEqual(['580000000000000003']);
+    expect(findOrders(orders, '12')).toEqual([]);
+  });
+});
