@@ -192,8 +192,8 @@ export default function App() {
 
       <div className="status">
         {ready && (fresh.is_updated
-          ? <div className="pill ok" title={reportLabel}><i className="dot" /><span><strong>Updated</strong> · last update <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>
-          : <div className="pill bad" title={reportLabel}><i className="dot" /><span><strong>Not updated</strong> in over {CONFIG.staleHours} hours · last update <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>)}
+          ? <div className="pill ok" title={reportLabel}><i className="dot" /><span><strong>Updated</strong> · last update <b>{fmtPH(fresh.last_updated)}</b></span></div>
+          : <div className="pill bad" title={reportLabel}><i className="dot" /><span><strong>Not updated</strong> in over {CONFIG.staleHours} hours · last update <b>{fmtPH(fresh.last_updated)}</b></span></div>)}
         {ready && fresh.stale_open > 0 && <div className="pill warn"><i className="dot" /><span><b>{fresh.stale_open}</b> open orders not re-checked in the last {CONFIG.staleHours} hours</span></div>}
         {ready && fresh.new_not_called > 0 && <div className="pill bad"><i className="dot" /><span><b>{fresh.new_not_called}</b> new open orders still waiting for a first call</span></div>}
         {ready && <div className="pill"><i className="dot muted" /><span>Latest call logged: <b>{fmtPH(fresh.last_call)}</b></span></div>}
