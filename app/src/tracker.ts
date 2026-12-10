@@ -504,6 +504,7 @@ export function orderOutcome(o: MergedOrder | Order): Outcome {
   if (/in transit|shipped|out for delivery/.test(st) || /IN TRANSIT/.test(mon)) return OUT.transit;
   if (/^cancel/.test(st) || /CANCEL/.test(mon) || /^CLOSED - (CANCELED|DENIED)/.test(caseS)) {
     if (isDenied(o) || /DENIED/.test(caseS)) return OUT.fraud;
+    if (isConfirmed(o)) return OUT.canceled;
     if (/NOT VERIFIED/.test(caseS) || isNoAnswer(o)) return OUT.unverified;
     return OUT.canceled;
   }

@@ -120,6 +120,7 @@ describe('order outcome', () => {
     expect(orderOutcome(o({ tiktok_status: 'Canceled', call_result: 'Denied' })).key).toBe('fraud');
     expect(orderOutcome(o({ tiktok_status: 'Canceled', call_result: 'No Answer' })).key).toBe('unverified');
     expect(orderOutcome(o({ tiktok_status: 'Canceled' })).key).toBe('canceled');
+    expect(orderOutcome(o({ tiktok_status: 'Canceled', call_result: 'Confirmed', bty: { case_status: 'CLOSED - CANCELED, NOT VERIFIED', monitoring: '', release: '', result: '' } })).key).toBe('canceled');
     expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment', call_result: 'Confirmed' })).key).toBe('cleared');
     expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment', bty: { on_hold_list: true, case_status: 'OUTSTANDING', monitoring: '', release: '', result: '' } })).key).toBe('hold');
     expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment' })).key).toBe('pending');
