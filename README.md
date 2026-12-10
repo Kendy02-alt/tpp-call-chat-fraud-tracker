@@ -82,3 +82,8 @@ scripts/               MC/QLP hold screening from a Seller Center export
 - The Pages site and the script URL are public, but no data comes back without a valid PIN. Share PINs only with the departments involved, and change them if they leak.
 - TikTok Seller Center use is read-only. No order changes, and no stored credentials.
 - Update *Status Checked On* (column K) on every daily update, or the page shows *Not updated*.
+
+## Live BTY data and order search
+
+- The backend also returns the BTY workbook's HOLD_FOR_VERIFICATION and CALL_RECON_REGISTER tabs. The app merges them on every load: call results entered in BTY show on the site (marked "BTY"), hold-list orders not yet in the tracker tab are added (tagged FROM BTY), and confirmed-vs-denied disagreements are flagged.
+- "Find an order" at the top accepts one or many order IDs (or 4+ digits of one) and searches the tracker plus every order in the BTY workbook. Press `/` to jump to it; order IDs in the tables are clickable; `#order=<id>` links open straight to an order.
