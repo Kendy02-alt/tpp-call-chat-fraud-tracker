@@ -33,6 +33,7 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrde
           {isNew(o) && <span className="tag new">NEW</span>}
           {isStale(o, CONFIG.staleHours) && <span className="tag stale">NOT UPDATED</span>}
           {o.source === 'bty' && <span className="tag bty">FROM BTY ONLY</span>}
+          {o.source === 'proof' && <span className="tag bty">PROOF ONLY</span>}
           {o.from_bty && <span className="tag bty">RESULT FROM BTY</span>}
           {b?.conflict && <span className="tag new">CHECK: RESULTS DIFFER</span>}
           <button type="button" className="mini" onClick={copy}>{copied ? 'Copied' : 'Copy ID'}</button>
@@ -102,7 +103,7 @@ export const OrderFinder = forwardRef<HTMLInputElement, {
     <section className="panel finder" id="find-order">
       <div className="finder-head">
         <h2>Find an order</h2>
-        <span className="note">Paste one or more order IDs, or type part of one. Searches the tracker and every order in the BTY workbook, older ones included. Press <kbd>/</kbd> to jump here.</span>
+        <span className="note">Paste one or more order IDs, or type part of one. Searches the tracker, every order in the BTY workbook (older ones included) and every order that has a proof. Press <kbd>/</kbd> to jump here.</span>
       </div>
       <div className="toolbar">
         <input ref={ref} type="search" className="search big" inputMode="numeric" autoComplete="off"
@@ -112,7 +113,7 @@ export const OrderFinder = forwardRef<HTMLInputElement, {
       </div>
       {terms.length > 0 && ready && (
         <p className="note">
-          {results.length ? `${results.length} order${results.length > 1 ? 's' : ''} found${results.length >= 25 ? ' (showing the first 25)' : ''}.` : 'No matching order in the tracker or the BTY workbook.'}
+          {results.length ? `${results.length} order${results.length > 1 ? 's' : ''} found${results.length >= 25 ? ' (showing the first 25)' : ''}.` : 'No matching order in the tracker, the BTY workbook or the proofs.'}
           {missing.length > 0 && results.length > 0 && <> Not found: {missing.join(', ')}.</>}
         </p>
       )}

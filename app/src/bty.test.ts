@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findOrders, mergeBty, orderTerms, parseTracker } from './tracker';
+import { findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
 
 const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
 const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
@@ -60,5 +60,18 @@ describe('order search', () => {
     expect(findOrders(orders, '580000000000000002').map((o) => o.order_id)).toEqual(['580000000000000002']);
     expect(findOrders(orders, '0003').map((o) => o.order_id)).toEqual(['580000000000000003']);
     expect(findOrders(orders, '12')).toEqual([]);
+  });
+});
+
+describe('proof-only orders', () => {
+  it('adds orders that only exist in the proofs', () => {
+    const known = [{ order_id: '580000000000000001' }];
+    const out = proofOnlyOrders(known, [
+      { order_id: '580000000000000001', note: 'x', uploaded_at: '1' },
+      { order_id: '586433883300332845', note: 'CUSTOMER DENIED, did not order · Messenger [msgr:a]', uploaded_at: '1' },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].call_result).toBe('Denied');
+    expect(out[0].remarks).not.toMatch(/msgr:/);
   });
 });

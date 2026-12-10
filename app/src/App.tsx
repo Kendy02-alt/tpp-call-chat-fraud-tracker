@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, isNew, isStale, mergeBty, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, daily, fmtPH, freshness, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -107,7 +107,10 @@ export default function App() {
   const proofsFor = (id: string) => proofsByOrder.get(id) || [];
 
   const merged: MergedOrder[] = useMemo(() => mergeBty(orders, bty), [orders, bty]);
-  const searchable: MergedOrder[] = useMemo(() => mergeBty(orders, bty, { all: true }), [orders, bty]);
+  const searchable: MergedOrder[] = useMemo(() => {
+    const base = mergeBty(orders, bty, { all: true });
+    return [...base, ...proofOnlyOrders(base, proofs)];
+  }, [orders, bty, proofs]);
   const btyOnly = merged.filter((o) => o.source === 'bty').length;
   const btyFilled = merged.filter((o) => o.from_bty).length;
   const sum = useMemo(() => summary(merged, range), [merged, range]);

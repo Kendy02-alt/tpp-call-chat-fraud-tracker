@@ -217,7 +217,7 @@ export interface BtyInfo {
 }
 
 export interface MergedOrder extends Order {
-  source: 'tracker' | 'bty';
+  source: 'tracker' | 'bty' | 'proof';
   from_bty: boolean; // call result taken from BTY because the tracker had none or only "no answer"
   bty: BtyInfo | null;
 }
@@ -391,4 +391,30 @@ export function findOrders<T extends Order>(orders: T[], q: string, limit = 25):
   }
   const ord = (a: T, b: T) => (b.order_ts || 0) - (a.order_ts || 0);
   return [...exact.sort(ord), ...partial.sort(ord)].slice(0, limit);
+}
+
+/** Search-only stubs for orders that have proofs but are in neither the tracker nor the BTY workbook. */
+export function proofOnlyOrders(known: { order_id: string }[], proofs: { order_id: string; note: string; uploaded_at: string }[]): MergedOrder[] {
+  const have = new Set(known.map((o) => o.order_id));
+  const byId = new Map<string, { note: string; uploaded_at: string }[]>();
+  for (const p of proofs) {
+    if (have.has(p.order_id) || !/^\d{15,}$/.test(p.order_id)) continue;
+    if (!byId.has(p.order_id)) byId.set(p.order_id, []);
+    byId.get(p.order_id)!.push(p);
+  }
+  const out: MergedOrder[] = [];
+  for (const [id, list] of byId) {
+    const note = (list.find((p) => p.note) || list[0]).note || '';
+    const result = note.split(' · ')[0] || '';
+    const mapped = /denied|did not order/i.test(result) ? 'Denied' : /confirm/i.test(result) ? 'Confirmed' : /no answer|unreachable|hang/i.test(result) ? 'No Answer' : '';
+    out.push({
+      order_id: id, order_day: '', order_date: '', order_ts: null, customer: '', contact: '', username: '', affiliate: '', product: '',
+      amount: null, tiktok_status: '', status_checked: '', status_checked_ts: null, chat_sent: '', replied: false, answer: '',
+      called: !!mapped, call_date: '', call_ts: null, call_result: mapped, call_check: '',
+      next_action: mapped ? 'See proof note' : 'Check the order in Seller Center',
+      remarks: `Only found in the proofs (not in the tracker or BTY workbook). Proof note: ${note.replace(/\s*\[msgr:[^\]]*\]/, '')}`,
+      verified_by: '', source: 'proof', from_bty: false, bty: null,
+    });
+  }
+  return out;
 }
