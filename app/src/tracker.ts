@@ -119,8 +119,25 @@ export function summary(orders: Order[], r: DateRange) {
   };
 }
 
-export function freshness(orders: Order[], staleHours: number, now = Date.now()) {
-  const last = Math.max(0, ...orders.map((o) => o.status_checked_ts || 0));
+export interface ReportStatus { generated: string; reportId?: string; session?: string }
+
+/** "2026-12-10 08:40 PHT" (or "12/10/2026 8:40 AM") → epoch ms, read as Philippine time. */
+export function reportTime(s?: string | null): number | null {
+  if (!s) return null;
+  let m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5]);
+  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*([AP]M)?/i);
+  if (m) {
+    let h = +m[4] % 12;
+    if (m[6] && m[6].toUpperCase() === 'PM') h += 12;
+    if (!m[6]) h = +m[4];
+    return Date.UTC(+m[3], +m[1] - 1, +m[2], h - 8, +m[5]);
+  }
+  return null;
+}
+
+export function freshness(orders: Order[], staleHours: number, now = Date.now(), reportTs: number | null = null) {
+  const last = reportTs ?? Math.max(0, ...orders.map((o) => o.status_checked_ts || 0));
   const lastCall = Math.max(0, ...orders.filter((o) => o.called).map((o) => o.call_ts || 0));
   const hours = last ? (now - last) / 36e5 : null;
   return {

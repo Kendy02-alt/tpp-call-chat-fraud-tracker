@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
+import { reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
 
 const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
 const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
@@ -73,5 +73,13 @@ describe('proof-only orders', () => {
     expect(out).toHaveLength(1);
     expect(out[0].call_result).toBe('Denied');
     expect(out[0].remarks).not.toMatch(/msgr:/);
+  });
+});
+
+describe('report time', () => {
+  it('reads the report time as Philippine time', () => {
+    expect(new Date(reportTime('2026-12-10 08:40 PHT')!).toISOString()).toBe('2026-12-10T00:40:00.000Z');
+    expect(new Date(reportTime('12/10/2026 8:40 PM')!).toISOString()).toBe('2026-12-10T12:40:00.000Z');
+    expect(reportTime('')).toBeNull();
   });
 });
