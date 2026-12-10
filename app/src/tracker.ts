@@ -99,6 +99,16 @@ export const isNoAnswer = (o: Order) => /^(no answer|cannot be reached|wrong num
 export const isNew = (o: Order) => isOpen(o) && !o.called;
 export const isStale = (o: Order, staleHours: number, now = Date.now()) =>
   isOpen(o) && (!o.status_checked_ts || now - o.status_checked_ts > staleHours * 36e5);
+/** Units in an order: the "(N units)" total if given, else the sum of each "xN". */
+export function units(o: Pick<Order, 'product'>): number {
+  const p = o.product || '';
+  const t = p.match(/\((\d+)\s*units?\)/i);
+  if (t) return Number(t[1]);
+  let n = 0;
+  for (const m of p.matchAll(/\bx\s*(\d+)/gi)) n += Number(m[1]);
+  return n;
+}
+export const isHighVolume = (o: Order, minPhp = 8000, maxUnits = 5) => (o.amount ?? 0) >= minPhp || units(o) > maxUnits;
 export const needsAction = (o: Order) => isOpen(o) && !/^none/i.test(o.next_action || '');
 
 export interface DateRange { from: string; to: string }
@@ -111,6 +121,7 @@ export const KPI_LISTS: Record<string, { title: string; test: (o: Order) => bool
   confirmed: { title: 'Confirmed', test: isConfirmed },
   denied: { title: 'Denied', test: isDenied },
   no_answer: { title: 'No answer', test: isNoAnswer },
+  high_volume: { title: 'High volume', test: (o) => isHighVolume(o) },
   orders: { title: 'Orders tracked', test: () => true },
 };
 
@@ -131,6 +142,7 @@ export function summary(orders: Order[], r: DateRange) {
     confirmed: rows.filter(isConfirmed).length,
     denied: rows.filter(isDenied).length,
     no_answer: rows.filter(isNoAnswer).length,
+    high_volume: rows.filter((o) => isHighVolume(o)).length,
     canceled: rows.filter(isCanceled).length,
   };
 }

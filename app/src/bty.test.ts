@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshness, reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
+import { isHighVolume, units, freshness, reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
 
 const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
 const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
@@ -98,5 +98,15 @@ describe('update badge', () => {
     const f = freshness([{ ...base, order_id: '1', order_ts: rep - 36e5 }], 24, rep + 60e3, rep);
     expect(f.last_updated).toBe(rep);
     expect(f.basis).toBe('report');
+  });
+});
+
+describe('high volume', () => {
+  it('reads units and flags big orders', () => {
+    expect(units({ product: 'BTYIGOM x3 (3 units)' })).toBe(3);
+    expect(units({ product: 'A x2; B x5' })).toBe(7);
+    expect(isHighVolume({ amount: 8000, product: 'A x1' } as any)).toBe(true);
+    expect(isHighVolume({ amount: 7999, product: 'A x6 (6 units)' } as any)).toBe(true);
+    expect(isHighVolume({ amount: 7999, product: 'A x5 (5 units)' } as any)).toBe(false);
   });
 });

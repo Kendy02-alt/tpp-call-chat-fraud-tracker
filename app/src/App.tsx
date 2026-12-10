@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -220,6 +220,7 @@ export default function App() {
         <Kpi label="Confirmed" value={n(sum.confirmed)} sub="Customer confirmed by call or chat" onOpen={() => setKpiOpen('confirmed')} />
         <Kpi label="Denied" value={n(sum.denied)} sub="Customer said they did not order" onOpen={() => setKpiOpen('denied')} />
         <Kpi label="No answer" value={n(sum.no_answer)} sub="No answer, unreachable or wrong number" onOpen={() => setKpiOpen('no_answer')} />
+        <Kpi label="High volume" value={n(sum.high_volume)} sub={`₱${CONFIG.highValuePhp.toLocaleString('en-US')}+ or more than ${CONFIG.highUnits} units`} onOpen={() => setKpiOpen('high_volume')} />
         <Kpi label="Orders tracked" value={n(sum.orders)} sub={`${n(sum.called)} called · ${n(sum.canceled)} canceled`} onOpen={() => setKpiOpen('orders')} />
       </section>
 
@@ -347,6 +348,7 @@ export default function App() {
           rangeLabel={range.from || range.to ? `Orders dated ${range.from || 'the start'} to ${range.to || 'today'}` : 'All order dates'}
           onClose={() => setKpiOpen(null)}
           onOrder={(id) => { setKpiOpen(null); openOrder(id); }}
+          extra={kpiOpen === 'high_volume'}
         />
       )}
       {viewing && (
@@ -382,8 +384,8 @@ function Kpi({ label, value, sub, hot, onOpen }: { label: string; value: string;
   );
 }
 
-function KpiOrders({ title, rows, rangeLabel, onClose, onOrder }: {
-  title: string; rows: Order[]; rangeLabel: string; onClose: () => void; onOrder: (id: string) => void;
+function KpiOrders({ title, rows, rangeLabel, onClose, onOrder, extra }: {
+  title: string; rows: Order[]; rangeLabel: string; onClose: () => void; onOrder: (id: string) => void; extra?: boolean;
 }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -401,13 +403,14 @@ function KpiOrders({ title, rows, rangeLabel, onClose, onOrder }: {
         {rows.length === 0 ? <p className="note">No orders here for the selected dates.</p> : (
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Order ID</th><th>Customer name</th><th>Contact number</th></tr></thead>
+              <thead><tr><th>Order ID</th><th>Customer name</th><th>Contact number</th>{extra && <><th className="num">Amount (₱)</th><th className="num">Units</th></>}</tr></thead>
               <tbody>
                 {rows.map((o) => (
                   <tr key={o.order_id}>
                     <td className="nowrap"><button type="button" className="idlink" onClick={() => onOrder(o.order_id)}>{o.order_id}</button></td>
                     <td>{o.customer || '—'}</td>
                     <td className="nowrap">{o.contact || '—'}</td>
+                    {extra && <><td className="num">{o.amount == null ? '—' : o.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="num">{units(o) || '—'}</td></>}
                   </tr>
                 ))}
               </tbody>

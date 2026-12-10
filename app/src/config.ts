@@ -28,6 +28,9 @@ export const CONFIG = {
 
   /** The page shows "Not updated" when the newest "Status Checked On" is older than this. */
   staleHours: 24,
+  // High volume orders: at or above this amount (PHP), or more than this many units.
+  highValuePhp: 8000,
+  highUnits: 5,
   /** Reload the data on its own every N minutes while the page is open. */
   autoRefreshMinutes: 5,
 };
