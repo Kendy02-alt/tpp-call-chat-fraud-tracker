@@ -130,3 +130,9 @@ a.mini { text-decoration: none; display: inline-block; }
 .card-btn { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
 .card-btn:hover, .card-btn:focus-visible { border-color: var(--fg, currentColor); }
 .modal-head h2 { margin: 0; font-size: 16px; }
+.out-ok { color: var(--ok); }
+.out-info { color: var(--c-confirmed); }
+.out-warn { color: var(--warn); }
+.out-bad { color: var(--bad); }
+.out-muted { color: var(--muted); }
+.mini.on { border-color: currentColor; font-weight: 600; box-shadow: inset 0 0 0 1px currentColor; }

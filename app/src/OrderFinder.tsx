@@ -1,7 +1,7 @@
 import { forwardRef, useState } from 'react';
 import type { Proof } from './api';
 import { CONFIG } from './config';
-import { findOrders, isNew, isStale, orderTerms, type MergedOrder } from './tracker';
+import { findOrders, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
 import { ProofCell } from './Proofs';
 
 const fmtAmt = (n: number | null) => (n == null ? '—' : '₱' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -30,6 +30,7 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrde
           <div className="note">{o.order_date || 'Order date not recorded'} · {o.tiktok_status || 'TikTok status unknown'}</div>
         </div>
         <div className="toolbar">
+          {(() => { const out = orderOutcome(o); return <span className={`tag out-${out.tone}`}>{out.label}</span>; })()}
           {isNew(o) && <span className="tag new">NEW</span>}
           {isStale(o, CONFIG.staleHours) && <span className="tag stale">NOT UPDATED</span>}
           {o.source === 'bty' && <span className="tag bty">FROM BTY ONLY</span>}

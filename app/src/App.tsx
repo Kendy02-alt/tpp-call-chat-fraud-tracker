@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -385,8 +385,18 @@ function Kpi({ label, value, sub, hot, onOpen }: { label: string; value: string;
 }
 
 function KpiOrders({ title, rows, rangeLabel, onClose, onOrder, extra }: {
-  title: string; rows: Order[]; rangeLabel: string; onClose: () => void; onOrder: (id: string) => void; extra?: boolean;
+  title: string; rows: MergedOrder[]; rangeLabel: string; onClose: () => void; onOrder: (id: string) => void; extra?: boolean;
 }) {
+  const [only, setOnly] = useState('');
+  const withOutcome = rows.map((o) => ({ o, out: orderOutcome(o) }));
+  const counts = new Map<string, { label: string; tone: string; n: number }>();
+  for (const { out } of withOutcome) {
+    const c = counts.get(out.label) || { label: out.label, tone: out.tone, n: 0 };
+    c.n += 1; counts.set(out.label, c);
+  }
+  const order = OUTCOMES.map((x) => x.label);
+  const chips = [...counts.values()].sort((a, b) => (order.indexOf(a.label) + 1 || 99) - (order.indexOf(b.label) + 1 || 99));
+  const shown = only ? withOutcome.filter((x) => x.out.label === only) : withOutcome;
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
@@ -399,17 +409,26 @@ function KpiOrders({ title, rows, rangeLabel, onClose, onOrder, extra }: {
           <h2>{title} · {rows.length.toLocaleString('en-US')} order{rows.length === 1 ? '' : 's'}</h2>
           <button type="button" className="btn" onClick={onClose}>Close</button>
         </div>
-        <p className="note">{rangeLabel}. Newest first. Click an order ID for its full details.</p>
+        <p className="note">{rangeLabel}. Newest first. Click an order ID for its full details, or a status below to show only those orders.</p>
+        {chips.length > 0 && (
+          <div className="toolbar">
+            <button type="button" className={`mini ${only ? '' : 'on'}`} onClick={() => setOnly('')}>All {rows.length}</button>
+            {chips.map((c) => (
+              <button key={c.label} type="button" className={`mini out-${c.tone} ${only === c.label ? 'on' : ''}`} onClick={() => setOnly(only === c.label ? '' : c.label)}>{c.label} {c.n}</button>
+            ))}
+          </div>
+        )}
         {rows.length === 0 ? <p className="note">No orders here for the selected dates.</p> : (
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Order ID</th><th>Customer name</th><th>Contact number</th>{extra && <><th className="num">Amount (₱)</th><th className="num">Units</th></>}</tr></thead>
+              <thead><tr><th>Order ID</th><th>Customer name</th><th>Contact number</th><th>Status</th>{extra && <><th className="num">Amount (₱)</th><th className="num">Units</th></>}</tr></thead>
               <tbody>
-                {rows.map((o) => (
+                {shown.map(({ o, out }) => (
                   <tr key={o.order_id}>
                     <td className="nowrap"><button type="button" className="idlink" onClick={() => onOrder(o.order_id)}>{o.order_id}</button></td>
                     <td>{o.customer || '—'}</td>
                     <td className="nowrap">{o.contact || '—'}</td>
+                    <td><span className={`tag out-${out.tone}`}>{out.label}</span></td>
                     {extra && <><td className="num">{o.amount == null ? '—' : o.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="num">{units(o) || '—'}</td></>}
                   </tr>
                 ))}

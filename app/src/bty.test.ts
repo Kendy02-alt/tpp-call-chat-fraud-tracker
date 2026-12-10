@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHighVolume, units, freshness, reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
+import { orderOutcome, isHighVolume, units, freshness, reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
 
 const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
 const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
@@ -108,5 +108,20 @@ describe('high volume', () => {
     expect(isHighVolume({ amount: 8000, product: 'A x1' } as any)).toBe(true);
     expect(isHighVolume({ amount: 7999, product: 'A x6 (6 units)' } as any)).toBe(true);
     expect(isHighVolume({ amount: 7999, product: 'A x5 (5 units)' } as any)).toBe(false);
+  });
+});
+
+describe('order outcome', () => {
+  const o = (x: any) => ({ order_id: '1', tiktok_status: '', call_result: '', answer: '', called: false, next_action: '', bty: null, ...x });
+  it('labels each kind of order', () => {
+    expect(orderOutcome(o({ tiktok_status: 'Completed' })).key).toBe('sale');
+    expect(orderOutcome(o({ tiktok_status: 'Delivered' })).key).toBe('sale');
+    expect(orderOutcome(o({ tiktok_status: 'In transit' })).key).toBe('transit');
+    expect(orderOutcome(o({ tiktok_status: 'Canceled', call_result: 'Denied' })).key).toBe('fraud');
+    expect(orderOutcome(o({ tiktok_status: 'Canceled', call_result: 'No Answer' })).key).toBe('unverified');
+    expect(orderOutcome(o({ tiktok_status: 'Canceled' })).key).toBe('canceled');
+    expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment', call_result: 'Confirmed' })).key).toBe('cleared');
+    expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment', bty: { on_hold_list: true, case_status: 'OUTSTANDING', monitoring: '', release: '', result: '' } })).key).toBe('hold');
+    expect(orderOutcome(o({ tiktok_status: 'Awaiting shipment' })).key).toBe('pending');
   });
 });

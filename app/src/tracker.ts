@@ -472,3 +472,46 @@ export function proofOnlyOrders(known: { order_id: string }[], proofs: { order_i
   }
   return out;
 }
+
+/* ---------------- Order outcome (status shown in the card lists) ---------------- */
+
+export type Tone = 'ok' | 'info' | 'warn' | 'bad' | 'muted';
+export interface Outcome { key: string; label: string; tone: Tone }
+
+export const OUTCOMES: Outcome[] = [
+  { key: 'sale', label: 'Converted to sale', tone: 'ok' },
+  { key: 'transit', label: 'Shipped, in transit', tone: 'info' },
+  { key: 'cleared', label: 'Cleared, awaiting shipment', tone: 'info' },
+  { key: 'hold', label: 'On hold', tone: 'warn' },
+  { key: 'pending', label: 'Awaiting shipment, not verified', tone: 'warn' },
+  { key: 'fraud', label: 'Canceled: fraud (customer denied)', tone: 'bad' },
+  { key: 'unverified', label: 'Canceled: not verified', tone: 'warn' },
+  { key: 'canceled', label: 'Canceled', tone: 'muted' },
+  { key: 'returned', label: 'Returned / failed delivery', tone: 'bad' },
+  { key: 'other', label: 'Other', tone: 'muted' },
+];
+const OUT = Object.fromEntries(OUTCOMES.map((o) => [o.key, o]));
+
+/** Where an order ended up: sale, canceled as fraud, on hold, and so on. */
+export function orderOutcome(o: MergedOrder | Order): Outcome {
+  const b = (o as MergedOrder).bty || null;
+  const st = (o.tiktok_status || '').toLowerCase();
+  const caseS = (b?.case_status || '').toUpperCase();
+  const mon = (b?.monitoring || '').toUpperCase();
+  const release = (b?.release || '').toUpperCase();
+  if (/return|rts|failed deliver|undeliver/.test(st)) return OUT.returned;
+  if (/completed|delivered/.test(st) || /DELIVERED/.test(mon)) return OUT.sale;
+  if (/in transit|shipped|out for delivery/.test(st) || /IN TRANSIT/.test(mon)) return OUT.transit;
+  if (/^cancel/.test(st) || /CANCEL/.test(mon) || /^CLOSED - (CANCELED|DENIED)/.test(caseS)) {
+    if (isDenied(o) || /DENIED/.test(caseS)) return OUT.fraud;
+    if (/NOT VERIFIED/.test(caseS) || isNoAnswer(o)) return OUT.unverified;
+    return OUT.canceled;
+  }
+  if (isOpen(o) || /UNRESOLVED|OUTSTANDING/.test(mon + ' ' + caseS)) {
+    const released = /RELEASE AUTHORIZED/.test(caseS) || (/AUTHORI[SZ]ED|RELEASED|APPROVED/.test(release) && !/NOT/.test(release));
+    if (isConfirmed(o) || released) return OUT.cleared;
+    if (b?.on_hold_list || /HOLD/.test((b?.result || '').toUpperCase())) return OUT.hold;
+    return OUT.pending;
+  }
+  return o.tiktok_status ? { key: 'other', label: o.tiktok_status, tone: 'muted' } : OUT.other;
+}
