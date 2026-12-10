@@ -23,6 +23,9 @@ var PROOF_TAB = 'Proofs';
 var PROOF_FOLDER_NAME = 'TPP Call & Chat Tracker – Proof Videos';
 var PROOF_HEADERS = ['Proof ID', 'Order ID', 'Type', 'File Name', 'Drive File ID', 'Link', 'Note', 'Uploaded By', 'Uploaded At', 'Status'];
 var MAX_UPLOAD_MB = 25;
+// BTY workbook tabs read live so call results typed there show on the site without a manual sync.
+var BTY_HOLD_TAB = 'HOLD_FOR_VERIFICATION';
+var BTY_REGISTER_TAB = 'CALL_RECON_REGISTER';
 
 /** Run once from the editor: creates PINs (if missing) and the Proofs tab. */
 function setup() {
@@ -51,7 +54,7 @@ function doPost(e) {
     }
     switch (req.action) {
       case 'data':
-        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), loadedAt: new Date().toISOString() });
+        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), loadedAt: new Date().toISOString() });
       case 'proofs':
         return json_({ ok: true, role: role, proofs: readProofs_() });
       case 'addProof':
@@ -77,6 +80,27 @@ function readTracker_() {
   var last = sh.getLastRow();
   if (last < TRACKER_HEADER_ROW) return [];
   return sh.getRange(TRACKER_HEADER_ROW, 1, last - TRACKER_HEADER_ROW + 1, 21).getDisplayValues();
+}
+
+/** HOLD_FOR_VERIFICATION and CALL_RECON_REGISTER of this workbook: header row + order rows (display values). */
+function readBty_() {
+  var ss = SpreadsheetApp.getActive();
+  return { hold: table_(ss.getSheetByName(BTY_HOLD_TAB), 18), register: table_(ss.getSheetByName(BTY_REGISTER_TAB), 22) };
+}
+
+function table_(sh, width) {
+  if (!sh) return [];
+  var v = sh.getDataRange().getDisplayValues();
+  var h = -1;
+  for (var i = 0; i < Math.min(v.length, 20); i++) {
+    if (String(v[i][0]).trim() === 'Order ID') { h = i; break; }
+  }
+  if (h < 0) return [];
+  var out = [v[h].slice(0, width)];
+  for (var j = h + 1; j < v.length; j++) {
+    if (/^\d{15,}$/.test(String(v[j][0]).trim())) out.push(v[j].slice(0, width));
+  }
+  return out;
 }
 
 function readProofs_() {
