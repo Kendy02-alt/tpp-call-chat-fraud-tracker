@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
+import { freshness, reportTime, findOrders, mergeBty, orderTerms, parseTracker, proofOnlyOrders } from './tracker';
 
 const H = ['Order ID','Order Date','Customer','Contact','TikTok Username','Affiliate','Product','Amount','TikTok Status','Status Checked','Chat Sent','Replied','Answer','Called','Call Date','Call Result','Call Check','Next Action','Remarks','Verified By','Proof'];
 const row = (id: string, extra: Partial<Record<string, string>> = {}) => H.map((h) => extra[h] ?? (h === 'Order ID' ? id : h === 'Order Date' ? '12/05/2026 10:00 AM' : ''));
@@ -81,5 +81,22 @@ describe('report time', () => {
     expect(new Date(reportTime('2026-12-10 08:40 PHT')!).toISOString()).toBe('2026-12-10T00:40:00.000Z');
     expect(new Date(reportTime('12/10/2026 8:40 PM')!).toISOString()).toBe('2026-12-10T12:40:00.000Z');
     expect(reportTime('')).toBeNull();
+  });
+});
+
+describe('update badge', () => {
+  const base = { order_ts: null, status_checked_ts: null, called: false, tiktok_status: '' } as any;
+  const rep = reportTime('2026-12-10 08:40 PHT')!;
+  it('a newer order counts as an update', () => {
+    const later = rep + 3 * 36e5;
+    const f = freshness([{ ...base, order_id: '1', order_ts: later }], 24, later + 60e3, rep);
+    expect(f.last_updated).toBe(later);
+    expect(f.basis).toBe('order');
+    expect(f.newest_order_id).toBe('1');
+  });
+  it('the report wins when it is newer', () => {
+    const f = freshness([{ ...base, order_id: '1', order_ts: rep - 36e5 }], 24, rep + 60e3, rep);
+    expect(f.last_updated).toBe(rep);
+    expect(f.basis).toBe('report');
   });
 });

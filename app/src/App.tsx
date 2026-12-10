@@ -119,7 +119,11 @@ export default function App() {
   const sum = useMemo(() => summary(merged, range), [merged, range]);
   const reportTs = reportTime(report?.generated);
   const fresh = freshness(merged, CONFIG.staleHours, Date.now(), reportTs);
-  const reportLabel = report ? `${report.reportId ? report.reportId + ' · ' : ''}from FULFILLMENT_HOLD_REPORT` : 'no report time found, using the tracker';
+  const reportLabel = fresh.basis === 'order'
+    ? `new order ${fresh.newest_order_id} came in`
+    : fresh.basis === 'report'
+      ? `${report?.reportId ? report.reportId + ' · ' : ''}from FULFILLMENT_HOLD_REPORT`
+      : 'no report time found, using the tracker';
   const days = useMemo(() => daily(merged, range), [merged, range]);
   const needs = useMemo(() => needList(merged, range), [merged, range]);
   const all = useMemo(() => allList(merged, range, filter, (id) => (proofsByOrder.get(id) || []).length), [merged, range, filter, proofsByOrder]);
@@ -188,8 +192,8 @@ export default function App() {
 
       <div className="status">
         {ready && (fresh.is_updated
-          ? <div className="pill ok" title={reportLabel}><i className="dot" /><span><strong>Updated</strong> · last report <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>
-          : <div className="pill bad" title={reportLabel}><i className="dot" /><span><strong>Not updated</strong> in over {CONFIG.staleHours} hours · last report <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>)}
+          ? <div className="pill ok" title={reportLabel}><i className="dot" /><span><strong>Updated</strong> · last update <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>
+          : <div className="pill bad" title={reportLabel}><i className="dot" /><span><strong>Not updated</strong> in over {CONFIG.staleHours} hours · last update <b>{fmtPH(fresh.last_updated)}</b> <span className="note">({reportLabel})</span></span></div>)}
         {ready && fresh.stale_open > 0 && <div className="pill warn"><i className="dot" /><span><b>{fresh.stale_open}</b> open orders not re-checked in the last {CONFIG.staleHours} hours</span></div>}
         {ready && fresh.new_not_called > 0 && <div className="pill bad"><i className="dot" /><span><b>{fresh.new_not_called}</b> new open orders still waiting for a first call</span></div>}
         {ready && <div className="pill"><i className="dot muted" /><span>Latest call logged: <b>{fmtPH(fresh.last_call)}</b></span></div>}
@@ -329,7 +333,7 @@ export default function App() {
           <li>BTY merge: when the tracker has no call result (or only "no answer") and BTY records Customer confirmed, Customer denied or No answer, BTY's result is used and marked "(BTY)". Orders on BTY's hold list that are not in the tracker tab yet are added and tagged FROM BTY. If the two disagree (confirmed vs denied), the order shows "CHECK: RESULTS DIFFER".</li>
           <li>Open order: TikTok status is Awaiting shipment, Awaiting collection or Unpaid.</li>
           <li>Need a call now: open orders whose next action is a call (never called, or called with no answer yet).</li>
-          <li>Updated / Not updated: follows the "Report generated (PHT)" line of the FULFILLMENT_HOLD_REPORT tab in the BTY workbook. It turns to Not updated when that report is older than {CONFIG.staleHours} hours. If the report time can't be read, it falls back to the newest "Status Checked On" time in the tracker.</li>
+          <li>Updated / Not updated: uses whichever is later, the "Report generated (PHT)" line of the FULFILLMENT_HOLD_REPORT tab in the BTY workbook or the newest order that has come in (tracker or BTY hold list). It turns to Not updated when both are older than {CONFIG.staleHours} hours. If the report time can't be read, the newest "Status Checked On" time in the tracker stands in for it.</li>
           <li>Proof: everything added here is saved in the BTY workbook ({CONFIG.proofs.tab} tab), with files in the proof folder on Google Drive.</li>
           <li>The date filter uses each order's creation date (Philippine time).</li>
         </ul>

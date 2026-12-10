@@ -137,11 +137,20 @@ export function reportTime(s?: string | null): number | null {
 }
 
 export function freshness(orders: Order[], staleHours: number, now = Date.now(), reportTs: number | null = null) {
-  const last = reportTs ?? Math.max(0, ...orders.map((o) => o.status_checked_ts || 0));
+  // The newest order that has come in counts as an update too: whichever is later, it or the report, sets the time.
+  let newest: Order | null = null;
+  for (const o of orders) if (o.order_ts && o.order_ts <= now && (!newest || o.order_ts > (newest.order_ts || 0))) newest = o;
+  const orderTs = newest?.order_ts || 0;
+  const fallback = Math.max(0, ...orders.map((o) => o.status_checked_ts || 0));
+  const base = reportTs ?? fallback;
+  const last = Math.max(base, orderTs);
+  const basis: 'order' | 'report' | 'tracker' = last && last === orderTs && orderTs > base ? 'order' : reportTs != null ? 'report' : 'tracker';
   const lastCall = Math.max(0, ...orders.filter((o) => o.called).map((o) => o.call_ts || 0));
   const hours = last ? (now - last) / 36e5 : null;
   return {
     last_updated: last || null,
+    basis,
+    newest_order_id: newest?.order_id || '',
     hours_since_update: hours,
     is_updated: hours != null && hours <= staleHours,
     stale_open: orders.filter((o) => isStale(o, staleHours, now)).length,
