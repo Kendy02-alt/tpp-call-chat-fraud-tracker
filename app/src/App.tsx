@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
 import {
-  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -255,7 +255,7 @@ export default function App() {
                   <td>{o.next_action}</td>
                   <td className="nowrap">{o.status_checked || '—'}</td>
                   <td>{o.verified_by || '—'}</td>
-                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
                 </tr>
               ))}
             </tbody>
@@ -318,7 +318,7 @@ export default function App() {
                   <td className="nowrap">{o.call_date || '—'}</td>
                   <td>{o.next_action}</td>
                   <td>{o.verified_by || '—'}</td>
-                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} /></td>
+                  <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
                   <td className="nowrap">{o.status_checked || '—'}</td>
                   <td className="remarks">{o.remarks}</td>
                 </tr>
@@ -354,7 +354,7 @@ export default function App() {
       {viewing && (
         <ProofViewer orderId={viewing} proofs={proofsFor(viewing)} session={session} onClose={() => setViewing(null)} onChanged={() => refreshProofs(session)} />
       )}
-      {adding && (
+      {adding && !searchable.some((o) => o.order_id === adding && isCanceledOrder(o)) && (
         <ProofUpload orderId={adding} session={session} onClose={() => setAdding(null)}
           onSaved={() => { const id = adding; setAdding(null); refreshProofs(session).then(() => setViewing(id)); }} />
       )}

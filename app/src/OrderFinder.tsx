@@ -1,7 +1,7 @@
 import { forwardRef, useState } from 'react';
 import type { Proof } from './api';
 import { CONFIG } from './config';
-import { findOrders, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
+import { findOrders, isCanceledOrder, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
 import { ProofCell } from './Proofs';
 
 const fmtAmt = (n: number | null) => (n == null ? '—' : '₱' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -88,7 +88,8 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrde
       )}
 
       <h3>Proof</h3>
-      <ProofCell orderId={o.order_id} proofs={proofs} canEdit={canEdit} onView={onView} onAdd={onAdd} />
+      <ProofCell orderId={o.order_id} proofs={proofs} canEdit={canEdit} onView={onView} onAdd={onAdd} canceled={isCanceledOrder(o)} />
+      {canEdit && isCanceledOrder(o) && <p className="note">This order is canceled, so no new photo or video can be added. Proof saved earlier stays viewable.</p>}
     </article>
   );
 }

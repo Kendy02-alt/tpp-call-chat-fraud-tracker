@@ -516,3 +516,6 @@ export function orderOutcome(o: MergedOrder | Order): Outcome {
   }
   return o.tiktok_status ? { key: 'other', label: o.tiktok_status, tone: 'muted' } : OUT.other;
 }
+
+/** Canceled orders (fraud, not verified or any other cancellation) take no new proof. */
+export const isCanceledOrder = (o: MergedOrder | Order) => ['fraud', 'unverified', 'canceled'].includes(orderOutcome(o).key);

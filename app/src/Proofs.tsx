@@ -5,7 +5,8 @@ import { addProof, driveViewUrl, drivePreviewUrl, removeProof, type Proof, type 
 const icon = (t: Proof['type']) => (t === 'video' ? '▶' : t === 'photo' ? '🖼' : t === 'link' ? '🔗' : '📄');
 const label = (t: Proof['type']) => (t === 'video' ? 'Video' : t === 'photo' ? 'Photo' : t === 'link' ? 'Link' : 'File');
 
-export function ProofCell({ orderId, proofs, canEdit, onView, onAdd }: { orderId: string; proofs: Proof[]; canEdit: boolean; onView: () => void; onAdd: () => void }) {
+export function ProofCell({ orderId, proofs, canEdit, onView, onAdd, canceled }: { orderId: string; proofs: Proof[]; canEdit: boolean; onView: () => void; onAdd: () => void; canceled?: boolean }) {
+  const canAdd = canEdit && !canceled;
   return (
     <div className="proofcell">
       {proofs.length > 0 && (
@@ -13,8 +14,8 @@ export function ProofCell({ orderId, proofs, canEdit, onView, onAdd }: { orderId
           ▶ View ({proofs.length})
         </button>
       )}
-      {canEdit && <button type="button" className="mini" onClick={onAdd} aria-label={`Add proof for order ${orderId}`}>+ Add</button>}
-      {!proofs.length && !canEdit && <span className="note">—</span>}
+      {canAdd && <button type="button" className="mini" onClick={onAdd} aria-label={`Add proof for order ${orderId}`}>+ Add</button>}
+      {!proofs.length && !canAdd && <span className="note" title={canceled ? 'Order canceled: no new proof can be added' : undefined}>—</span>}
     </div>
   );
 }
