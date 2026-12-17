@@ -1,7 +1,7 @@
 import { forwardRef, useState } from 'react';
 import type { Ack, Acks, Proof } from './api';
 import { CONFIG } from './config';
-import { findOrders, isCanceledOrder, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
+import { contactGap, findOrders, isCanceledOrder, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
 import { ProofCell } from './Proofs';
 
 const fmtAmt = (n: number | null) => (n == null ? '—' : '₱' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -46,6 +46,7 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd, ack }: { o: Merge
       <div className="kv-grid">
         <Field label="Customer" value={o.customer} />
         <Field label="Contact number" value={o.contact} />
+        {contactGap(o) && <Field label="Why no number" value={contactGap(o)} />}
         <Field label="TikTok username" value={o.username} />
         <Field label="Affiliate" value={o.affiliate} />
         <Field label="Product / quantity" value={o.product} />

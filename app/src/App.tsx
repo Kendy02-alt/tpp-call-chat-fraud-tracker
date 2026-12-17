@@ -3,7 +3,7 @@ import { CONFIG } from './config';
 import { PinError, acknowledge, fetchData, fetchProofs, fetchVersion, loadSession, saveSession, type Acks, type Proof, type Session } from './api';
 import { AckCell } from './Ack';
 import {
-  allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
+  allList, contactGap, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
 } from './tracker';
 import { OrderFinder } from './OrderFinder';
@@ -11,6 +11,16 @@ import { CoverageLine, OutcomeBars, SERIES } from './Charts';
 import { ProofCell, ProofUpload, ProofViewer } from './Proofs';
 
 const fmtNum = (n: number) => n.toLocaleString('en-US');
+/** Contact number, or the reason it is missing (masked by TikTok, not extracted yet, …). */
+function Contact({ o }: { o: MergedOrder }) {
+  const why = contactGap(o);
+  return (
+    <span className="contact">
+      <span className="nowrap">{o.contact || '—'}</span>
+      {why && <span className="contact-why">{why}</span>}
+    </span>
+  );
+}
 /** Call Result exactly as typed in the Excel: HOLD_FOR_VERIFICATION first, then the call register, then the tracker tab. */
 const excelCallResult = (o: MergedOrder) => o.bty?.result || o.call_result || '—';
 const fmtAmt = (n: number | null) => (n == null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -283,7 +293,7 @@ export default function App() {
                   <td className="nowrap">{idButton(o.order_id)}</td>
                   <td className="nowrap">{o.order_date}</td>
                   <td>{o.customer || '—'}</td>
-                  <td className="nowrap">{o.contact || '—'}</td>
+                  <td><Contact o={o} /></td>
                   <td>{o.product}</td>
                   <td className="num">{fmtAmt(o.amount)}</td>
                   <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
@@ -345,7 +355,7 @@ export default function App() {
                   <td className="nowrap">{idButton(o.order_id)}{o.source === 'bty' && <span className="tag bty">FROM BTY</span>}</td>
                   <td className="nowrap">{o.order_date}</td>
                   <td>{o.customer || '—'}</td>
-                  <td className="nowrap">{o.contact || '—'}</td>
+                  <td><Contact o={o} /></td>
                   <td>{o.affiliate || '—'}</td>
                   <td className="num">{fmtAmt(o.amount)}</td>
                   <td className="nowrap">{o.tiktok_status}</td>
@@ -463,7 +473,7 @@ function KpiOrders({ title, rows, rangeLabel, onClose, onOrder, extra }: {
                   <tr key={o.order_id}>
                     <td className="nowrap"><button type="button" className="idlink" onClick={() => onOrder(o.order_id)}>{o.order_id}</button></td>
                     <td>{o.customer || '—'}</td>
-                    <td className="nowrap">{o.contact || '—'}</td>
+                    <td><Contact o={o} /></td>
                     <td><span className={`tag out-${out.tone}`}>{out.label}</span></td>
                     {extra && <><td className="num">{o.amount == null ? '—' : o.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="num">{units(o) || '—'}</td></>}
                   </tr>

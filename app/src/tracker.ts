@@ -600,3 +600,24 @@ export function orderOutcome(o: MergedOrder | Order): Outcome {
 
 /** Canceled orders (fraud, not verified or any other cancellation) take no new proof. */
 export const isCanceledOrder = (o: MergedOrder | Order) => ['fraud', 'unverified', 'canceled'].includes(orderOutcome(o).key);
+
+/* ---------------- Why a contact number is missing ---------------- */
+
+/**
+ * Plain reason shown when an order's contact number is masked (e.g. "(+63)917*****01") or blank,
+ * so other departments know why and what to do instead. '' when the full number is there.
+ */
+export function contactGap(o: MergedOrder | Order): string {
+  const c = String(o.contact || '').trim();
+  const masked = c.includes('*');
+  if (c && !masked) return '';
+  const out = orderOutcome(o).key;
+  if (out === 'sale')
+    return 'Hidden by TikTok: order is completed, and Seller Center no longer shows buyer details. Not in any Excel tab or proof. Reach the customer through TikTok Shop chat on this order.';
+  if (out === 'fraud' || out === 'unverified' || out === 'canceled')
+    return 'Hidden by TikTok: order is canceled, and Seller Center no longer shows buyer details.';
+  if (out === 'returned') return 'Hidden by TikTok after the failed delivery / return. Check the courier record.';
+  if (masked)
+    return 'Masked when the order was extracted. Order is still open: reveal it in Seller Center (Show details) and add it to the Excel.';
+  return 'Not extracted yet. Order is still open: reveal it in Seller Center (Show details) and add it to the Excel.';
+}
