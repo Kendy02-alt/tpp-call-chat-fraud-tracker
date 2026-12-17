@@ -20,6 +20,11 @@ var TRACKER_SPREADSHEET_ID = '1DLpMwiA8t-oUS6x9TVe90cbEUltBOe63_IgsRNaL7y0';
 var TRACKER_TAB = 'Chat_Call_Tracker';
 var TRACKER_HEADER_ROW = 4;
 var PROOF_TAB = 'Proofs';
+// "Acknowledged by" on the site: who from Fulfillment has checked an order for verification.
+// One row per pick (history kept); the newest row for an order is what the site shows.
+var ACK_TAB = 'ACKNOWLEDGEMENTS';
+var ACK_HEADERS = ['Order ID', 'Acknowledged By', 'Acknowledged At (PHT)', 'Entered By (name on the site)', 'PIN Type'];
+var ACK_PEOPLE = ['Sir Nice', 'Sir Lawrence'];
 var PROOF_FOLDER_NAME = 'TPP Call & Chat Tracker – Proof Videos';
 var PROOF_HEADERS = ['Proof ID', 'Order ID', 'Type', 'File Name', 'Drive File ID', 'Link', 'Note', 'Uploaded By', 'Uploaded At', 'Status'];
 var MAX_UPLOAD_MB = 25;
@@ -61,7 +66,9 @@ function doPost(e) {
     }
     switch (req.action) {
       case 'data':
-        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), report: readReport_(), loadedAt: new Date().toISOString() });
+        return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), report: readReport_(), acks: readAcks_(), loadedAt: new Date().toISOString() });
+      case 'acknowledge': // open to both the viewer and the editor PIN
+        return json_({ ok: true, ack: acknowledge_(req, role), acks: readAcks_() });
       case 'proofs':
         return json_({ ok: true, role: role, proofs: readProofs_() });
       case 'version':
@@ -340,7 +347,40 @@ function readProofs_() {
   return out;
 }
 
+/** Newest pick per order: { orderId: {by, at} }. A cleared pick (blank "Acknowledged By") hides the order. */
+function readAcks_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(ACK_TAB);
+  if (!sh || sh.getLastRow() < 2) return {};
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues();
+  var out = {};
+  for (var i = 0; i < rows.length; i++) {
+    var id = String(rows[i][0]).trim();
+    if (!/^\d{15,}$/.test(id)) continue;
+    if (rows[i][1]) out[id] = { by: rows[i][1], at: rows[i][2] };
+    else delete out[id];
+  }
+  return out;
+}
+
 /* ---------------- writes (all into this workbook / the proof folder) ---------------- */
+
+function acknowledge_(req, role) {
+  var id = String(req.orderId || '').trim();
+  if (!/^\d{15,}$/.test(id)) throw new Error('That order ID is not valid.');
+  var by = String(req.by || '').trim();
+  if (by && ACK_PEOPLE.indexOf(by) < 0) throw new Error('Choose Sir Nice or Sir Lawrence.');
+  var name = String(req.name || '').trim().slice(0, 60);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = ackSheet_();
+    var at = Utilities.formatDate(new Date(), 'Asia/Manila', 'yyyy-MM-dd HH:mm') + ' PHT';
+    sh.appendRow([id, by, at, name, role === 'edit' ? 'Editor' : 'Viewer']);
+    return { order_id: id, by: by, at: at };
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 function addProof_(req) {
   var orderId = String(req.orderId || '').trim();
@@ -414,6 +454,18 @@ function proofSheet_() {
     sh.getRange(1, 1, 1, PROOF_HEADERS.length).setValues([PROOF_HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
     sh.getRange('B:B').setNumberFormat('@'); // keep 18-digit order IDs exact
+  }
+  return sh;
+}
+
+function ackSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(ACK_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(ACK_TAB);
+    sh.getRange(1, 1, 1, ACK_HEADERS.length).setValues([ACK_HEADERS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:A').setNumberFormat('@'); // keep 18-digit order IDs exact
   }
   return sh;
 }
