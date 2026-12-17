@@ -109,6 +109,8 @@ export function units(o: Pick<Order, 'product'>): number {
   return n;
 }
 export const isHighVolume = (o: Order, minPhp = 8000, maxUnits = 5) => (o.amount ?? 0) >= minPhp || units(o) > maxUnits;
+/** High volume card: big orders that went through (canceled and returned / failed-delivery orders are left out). */
+export const isHighVolumeKept = (o: Order) => isHighVolume(o) && !isCanceledOrder(o) && orderOutcome(o).key !== 'returned';
 export const needsAction = (o: Order) => isOpen(o) && !/^none/i.test(o.next_action || '');
 
 export interface DateRange { from: string; to: string }
@@ -121,7 +123,7 @@ export const KPI_LISTS: Record<string, { title: string; test: (o: Order) => bool
   confirmed: { title: 'Confirmed', test: isConfirmed },
   denied: { title: 'Denied', test: isDenied },
   no_answer: { title: 'No answer', test: isNoAnswer },
-  high_volume: { title: 'High volume', test: (o) => isHighVolume(o) },
+  high_volume: { title: 'High volume', test: (o) => isHighVolumeKept(o) },
   orders: { title: 'Orders tracked', test: () => true },
 };
 
@@ -142,7 +144,7 @@ export function summary(orders: Order[], r: DateRange) {
     confirmed: rows.filter(isConfirmed).length,
     denied: rows.filter(isDenied).length,
     no_answer: rows.filter(isNoAnswer).length,
-    high_volume: rows.filter((o) => isHighVolume(o)).length,
+    high_volume: rows.filter((o) => isHighVolumeKept(o)).length,
     canceled: rows.filter(isCanceled).length,
   };
 }

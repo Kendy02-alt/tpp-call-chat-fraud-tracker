@@ -256,7 +256,7 @@ export default function App() {
         <Kpi label="Confirmed" value={n(sum.confirmed)} sub="Customer confirmed by call or chat" onOpen={() => setKpiOpen('confirmed')} />
         <Kpi label="Denied" value={n(sum.denied)} sub="Customer said they did not order" onOpen={() => setKpiOpen('denied')} />
         <Kpi label="No answer" value={n(sum.no_answer)} sub="No answer, unreachable or wrong number" onOpen={() => setKpiOpen('no_answer')} />
-        <Kpi label="High volume" value={n(sum.high_volume)} sub={`₱${CONFIG.highValuePhp.toLocaleString('en-US')}+ or more than ${CONFIG.highUnits} units`} onOpen={() => setKpiOpen('high_volume')} />
+        <Kpi label="High volume" value={n(sum.high_volume)} sub={`₱${CONFIG.highValuePhp.toLocaleString('en-US')}+ or more than ${CONFIG.highUnits} units, not canceled`} onOpen={() => setKpiOpen('high_volume')} />
         <Kpi label="Orders tracked" value={n(sum.orders)} sub={`${n(sum.called)} called · ${n(sum.canceled)} canceled`} onOpen={() => setKpiOpen('orders')} />
       </section>
 
