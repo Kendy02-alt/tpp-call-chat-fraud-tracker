@@ -21,6 +21,11 @@ export interface Proof {
   status: string;
 }
 
+/** Who from Fulfillment has checked an order for verification. */
+export interface Ack { by: string; at: string }
+export type Acks = Record<string, Ack>;
+export const ACK_PEOPLE = ['Sir Nice', 'Sir Lawrence'] as const;
+
 export class PinError extends Error {}
 
 const KEY = 'tpp-tracker-session';
@@ -63,12 +68,17 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export async function fetchData(pin: string) {
-  return call<{ role: Role; tracker: string[][]; proofs: Proof[]; bty?: BtyTables; report?: ReportStatus | null; loadedAt: string }>({ action: 'data', pin });
+  return call<{ role: Role; tracker: string[][]; proofs: Proof[]; bty?: BtyTables; report?: ReportStatus | null; acks?: Acks; loadedAt: string }>({ action: 'data', pin });
 }
 
 /** Cheap check: changes whenever either sheet changes. */
 export async function fetchVersion(pin: string) {
   return call<{ version: string }>({ action: 'version', pin });
+}
+
+/** Works with the viewer PIN and the editor PIN. by = '' clears the pick. */
+export async function acknowledge(s: Session, orderId: string, by: string) {
+  return call<{ ack: Ack & { order_id: string }; acks: Acks }>({ action: 'acknowledge', pin: s.pin, orderId, by, name: s.name });
 }
 
 export async function fetchProofs(pin: string) {

@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import type { Proof } from './api';
+import type { Ack, Acks, Proof } from './api';
 import { CONFIG } from './config';
 import { findOrders, isCanceledOrder, isNew, isStale, orderOutcome, orderTerms, type MergedOrder } from './tracker';
 import { ProofCell } from './Proofs';
@@ -16,7 +16,7 @@ function Field({ label, value, wide }: { label: string; value: React.ReactNode; 
   );
 }
 
-export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrder; proofs: Proof[]; canEdit: boolean; onView: () => void; onAdd: () => void }) {
+export function OrderCard({ o, proofs, canEdit, onView, onAdd, ack }: { o: MergedOrder; proofs: Proof[]; canEdit: boolean; onView: () => void; onAdd: () => void; ack?: Ack }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(o.order_id); setCopied(true); setTimeout(() => setCopied(false), 1200); } catch { /* clipboard blocked */ }
@@ -52,6 +52,7 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrde
         <Field label="Amount" value={fmtAmt(o.amount)} />
         <Field label="TikTok status" value={o.tiktok_status} />
         <Field label="Status last checked" value={o.status_checked} />
+        <Field label="Acknowledged by" value={ack ? `${ack.by} · ${ack.at}` : 'Not yet'} />
       </div>
 
       <h3>Chat &amp; call</h3>
@@ -97,7 +98,8 @@ export function OrderCard({ o, proofs, canEdit, onView, onAdd }: { o: MergedOrde
 export const OrderFinder = forwardRef<HTMLInputElement, {
   query: string; setQuery: (q: string) => void; orders: MergedOrder[]; ready: boolean;
   proofsFor: (id: string) => Proof[]; canEdit: boolean; onView: (id: string) => void; onAdd: (id: string) => void;
-}>(function OrderFinder({ query, setQuery, orders, ready, proofsFor, canEdit, onView, onAdd }, ref) {
+  acks?: Acks;
+}>(function OrderFinder({ query, setQuery, orders, ready, proofsFor, canEdit, onView, onAdd, acks }, ref) {
   const terms = orderTerms(query);
   const results = ready ? findOrders(orders, query) : [];
   const missing = terms.filter((t) => t.length >= 15 && !orders.some((o) => o.order_id === t));
@@ -122,7 +124,7 @@ export const OrderFinder = forwardRef<HTMLInputElement, {
       {terms.length === 0 && query.trim() !== '' && <p className="note">Type at least 4 digits of an order ID.</p>}
       <div className="order-results">
         {results.map((o) => (
-          <OrderCard key={o.order_id} o={o} proofs={proofsFor(o.order_id)} canEdit={canEdit}
+          <OrderCard key={o.order_id} o={o} proofs={proofsFor(o.order_id)} canEdit={canEdit} ack={acks?.[o.order_id]}
             onView={() => onView(o.order_id)} onAdd={() => onAdd(o.order_id)} />
         ))}
       </div>

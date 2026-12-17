@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
-import { PinError, fetchData, fetchProofs, fetchVersion, loadSession, saveSession, type Proof, type Session } from './api';
+import { PinError, acknowledge, fetchData, fetchProofs, fetchVersion, loadSession, saveSession, type Acks, type Proof, type Session } from './api';
+import { AckCell } from './Ack';
 import {
   allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
@@ -38,6 +39,7 @@ export default function App() {
   const [query, setQuery] = useState(() => { try { return decodeURIComponent((location.hash.match(/order=([^&]*)/) || [])[1] || ''); } catch { return ''; } });
   const finderRef = useRef<HTMLInputElement>(null);
   const [proofs, setProofs] = useState<Proof[]>([]);
+  const [acks, setAcks] = useState<Acks>({});
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   const [proofLoad, setProofLoad] = useState<Load>({ status: 'idle' });
   const [range, setRange] = useState<DateRange>({ from: '', to: '' });
@@ -57,6 +59,12 @@ export default function App() {
     catch (e) { handleErr(e, setProofLoad); }
   }, [handleErr]);
 
+  const pickAck = useCallback(async (orderId: string, by: string) => {
+    if (!session) return;
+    const r = await acknowledge(session, orderId, by);
+    setAcks(r.acks || {});
+  }, [session]);
+
   const refresh = useCallback(async (s: Session) => {
     setLoad((l) => ({ ...l, status: 'loading' }));
     try {
@@ -64,6 +72,7 @@ export default function App() {
       setOrders(parseTracker(r.tracker));
       setBty(r.bty || null);
       setReport(r.report || null);
+      setAcks(r.acks || {});
       setProofs(r.proofs);
       setLoad({ status: 'ok', at: Date.now() });
       setProofLoad({ status: 'ok', at: Date.now() });
@@ -115,6 +124,7 @@ export default function App() {
       setOrders(parseTracker(r.tracker));
       setBty(r.bty || null);
       setReport(r.report || null);
+      setAcks(r.acks || {});
       setProofs(r.proofs);
       setLoad({ status: 'ok', at: Date.now() });
       setProofLoad({ status: 'ok', at: Date.now() });
@@ -228,7 +238,7 @@ export default function App() {
       {load.status === 'error' && <p className="err">The tracker couldn't load: {load.message}</p>}
 
       <OrderFinder ref={finderRef} query={query} setQuery={setQuery} orders={searchable} ready={ready}
-        proofsFor={proofsFor} canEdit={canEdit} onView={(id) => setViewing(id)} onAdd={(id) => setAdding(id)} />
+        proofsFor={proofsFor} canEdit={canEdit} acks={acks} onView={(id) => setViewing(id)} onAdd={(id) => setAdding(id)} />
 
       <section className="filters" aria-label="Order date filter">
         <label className="field">Order date from<input type="date" value={range.from} min="2025-01-01" max="2027-12-31" onChange={(e) => (e.target.value === '' || e.target.validity.valid) && setRange((r) => ({ ...r, from: e.target.value }))} /></label>
@@ -256,7 +266,7 @@ export default function App() {
           <table>
             <thead><tr>
               <th>Flags</th><th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Product</th>
-              <th className="num">Amount (₱)</th><th>Last call result</th><th>Call date</th><th>Next action</th><th>Status last updated</th><th>Verified by</th><th>Proof (photo / video)</th>
+              <th className="num">Amount (₱)</th><th>Last call result</th><th>Call date</th><th>Next action</th><th>Acknowledged by</th><th>Verified by</th><th>Proof (photo / video)</th>
             </tr></thead>
             <tbody>
               {needs.map((o) => (
@@ -277,7 +287,7 @@ export default function App() {
                   <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
                   <td className="nowrap">{o.call_date || '—'}</td>
                   <td>{o.next_action}</td>
-                  <td className="nowrap">{o.status_checked || '—'}</td>
+                  <td><AckCell orderId={o.order_id} ack={acks[o.order_id]} onPick={pickAck} /></td>
                   <td>{o.verified_by || '—'}</td>
                   <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
                 </tr>
@@ -325,7 +335,7 @@ export default function App() {
             <thead><tr>
               <th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Affiliate</th><th className="num">Amount (₱)</th>
               <th>TikTok status</th><th>Chat sent</th><th>Call result</th><th>Call date</th><th>Next action</th><th>Verified by</th>
-              <th>Proof (photo / video)</th><th>Status last updated</th><th>Remarks</th>
+              <th>Proof (photo / video)</th><th>Acknowledged by</th><th>Remarks</th>
             </tr></thead>
             <tbody>
               {all.map((o) => (
@@ -343,7 +353,7 @@ export default function App() {
                   <td>{o.next_action}</td>
                   <td>{o.verified_by || '—'}</td>
                   <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
-                  <td className="nowrap">{o.status_checked || '—'}</td>
+                  <td><AckCell orderId={o.order_id} ack={acks[o.order_id]} onPick={pickAck} /></td>
                   <td className="remarks">{o.remarks}</td>
                 </tr>
               ))}
