@@ -137,17 +137,52 @@ function dataVersion_() {
   return v;
 }
 
-/* ---------------- call date stamping (simple trigger) ---------------- */
+/* ---------------- call date stamping (installable edit trigger) ---------------- */
 
 /**
- * Runs by itself whenever someone types in this workbook (no setup needed).
- * In HOLD_FOR_VERIFICATION:
+ * Run ONCE from the editor (select installHoldTrigger → Run). It sets up onHoldEdit to run on every edit
+ * of this workbook as the script owner, which lets it also update the tracker sheet. Safe to run again.
+ */
+function installHoldTrigger() {
+  var ss = SpreadsheetApp.getActive();
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'onHoldEdit') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('onHoldEdit').forSpreadsheet(ss).onEdit().create();
+  Logger.log('RESULT trigger installed; tracker Status Checked On rows updated now: ' + syncStatusFromHold());
+}
+
+/**
+ * Brings Chat_Call_Tracker "Status Checked On" up to date with every dated Verification Timestamp
+ * in HOLD_FOR_VERIFICATION (only where the hold-list time is newer). Returns how many rows changed.
+ */
+function syncStatusFromHold() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(BTY_HOLD_TAB);
+  var tz = sh.getParent().getSpreadsheetTimeZone() || 'Asia/Manila';
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  var colT = headerCol_(head, 'verification timestamp');
+  if (colT < 1 || sh.getLastRow() < 2) return 0;
+  var n = sh.getLastRow() - 1;
+  var ids = sh.getRange(2, 1, n, 1).getDisplayValues();
+  var ts = sh.getRange(2, colT, n, 1).getDisplayValues();
+  var map = {};
+  for (var i = 0; i < n; i++) {
+    var id = String(ids[i][0]).trim();
+    var d = /^\d{15,}$/.test(id) ? fullDate_(ts[i][0], tz) : null;
+    if (d && (!map[id] || d > map[id])) map[id] = d;
+  }
+  return pushStatusChecked_(map, tz);
+}
+
+/**
+ * Runs on every edit of this workbook (after installHoldTrigger). In HOLD_FOR_VERIFICATION:
  *   - a Call Result typed or changed → that order's call time = now; the Verification Timestamp
  *     is set to today's date and time if it is blank, time only, or from an earlier day;
  *   - a Verification Timestamp typed as a time only (e.g. "11:23 AM") → today's date is added.
- * Other columns and tabs are never touched.
+ * Then the same date and time goes to that order's "Status Checked On" in Chat_Call_Tracker
+ * (only when it is newer than what is there). Other columns and tabs are never touched.
  */
-function onEdit(e) {
+function onHoldEdit(e) {
   try {
     if (!e || !e.range) return;
     var sh = e.range.getSheet();
@@ -155,9 +190,10 @@ function onEdit(e) {
     var now = new Date();
     var props = PropertiesService.getScriptProperties();
     props.setProperty(HOLD_EDIT_KEY, String(now.getTime()));
-    stampCalls_(sh, e.range, now, props);
+    var stamped = stampCalls_(sh, e.range, now, props);
+    if (stamped) pushStatusChecked_(stamped, sh.getParent().getSpreadsheetTimeZone() || 'Asia/Manila');
   } catch (err) {
-    console.error('onEdit: ' + (err && err.message || err));
+    console.error('onHoldEdit: ' + (err && err.message || err));
   }
 }
 
@@ -165,15 +201,15 @@ function stampCalls_(sh, range, now, props) {
   var r1 = Math.max(range.getRow(), 2);
   var r2 = range.getLastRow();
   var n = r2 - r1 + 1;
-  if (n < 1 || n > 200) return; // a sort or a big paste: leave it alone
+  if (n < 1 || n > 200) return null; // a sort or a big paste: leave it alone
   var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
   var colR = headerCol_(head, 'call result');
   var colT = headerCol_(head, 'verification timestamp');
-  if (colR < 1 || colT < 1) return;
+  if (colR < 1 || colT < 1) return null;
   var c1 = range.getColumn(), c2 = range.getLastColumn();
   var touchR = colR >= c1 && colR <= c2;
   var touchT = colT >= c1 && colT <= c2;
-  if (!touchR && !touchT) return;
+  if (!touchR && !touchT) return null;
 
   var tz = sh.getParent().getSpreadsheetTimeZone() || 'Asia/Manila';
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
@@ -182,6 +218,7 @@ function stampCalls_(sh, range, now, props) {
   var tsRange = sh.getRange(r1, colT, n, 1);
   var tsShown = tsRange.getDisplayValues();
   var keep = {};
+  var stamped = {};
   for (var i = 0; i < n; i++) {
     var id = String(ids[i][0]).trim();
     if (!/^\d{15,}$/.test(id)) continue;
@@ -204,9 +241,44 @@ function stampCalls_(sh, range, now, props) {
       if (!prev || Utilities.formatDate(prev, tz, 'yyyy-MM-dd') !== today) cell.setNumberFormat(TS_FORMAT).setValue(now);
       else when = prev; // already dated today: the call time typed there wins
     }
-    if (when) keep[CALL_TS_PREFIX + id] = String(when.getTime());
+    if (when) {
+      keep[CALL_TS_PREFIX + id] = String(when.getTime());
+      stamped[id] = when;
+    }
   }
   props.setProperties(keep);
+  return stamped;
+}
+
+/** Writes each order's time into Chat_Call_Tracker "Status Checked On", only where it is newer. */
+function pushStatusChecked_(map, tz) {
+  var ids = Object.keys(map || {});
+  if (!ids.length) return 0;
+  var sh = SpreadsheetApp.openById(TRACKER_SPREADSHEET_ID).getSheetByName(TRACKER_TAB);
+  if (!sh) return 0;
+  var HEADER_ROW = 4;
+  var last = sh.getLastRow();
+  if (last <= HEADER_ROW) return 0;
+  var head = sh.getRange(HEADER_ROW, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  var colK = headerCol_(head, 'status checked');
+  if (colK < 1) return 0;
+  var n = last - HEADER_ROW;
+  var col = sh.getRange(HEADER_ROW + 1, 1, n, 1).getDisplayValues();
+  var cur = sh.getRange(HEADER_ROW + 1, colK, n, 1);
+  var vals = cur.getValues(), shown = cur.getDisplayValues();
+  var changed = 0;
+  for (var i = 0; i < n; i++) {
+    var id = String(col[i][0]).trim();
+    var when = map[id];
+    if (!when) continue;
+    if (cur.getCell(i + 1, 1).getFormula()) continue;
+    var v = vals[i][0];
+    var have = v instanceof Date && v.getFullYear() > 1900 ? v : fullDate_(shown[i][0], tz);
+    if (have && have.getTime() >= when.getTime()) continue;
+    cur.getCell(i + 1, 1).setNumberFormat(TS_FORMAT).setValue(when);
+    changed++;
+  }
+  return changed;
 }
 
 function headerCol_(head, name) {
