@@ -11,6 +11,8 @@ import { CoverageLine, OutcomeBars, SERIES } from './Charts';
 import { ProofCell, ProofUpload, ProofViewer } from './Proofs';
 
 const fmtNum = (n: number) => n.toLocaleString('en-US');
+/** Call Result exactly as typed in the Excel: HOLD_FOR_VERIFICATION first, then the call register, then the tracker tab. */
+const excelCallResult = (o: MergedOrder) => o.bty?.result || o.call_result || '—';
 const fmtAmt = (n: number | null) => (n == null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 const RANGES: Record<string, { label: string; get: () => DateRange }> = {
@@ -266,7 +268,7 @@ export default function App() {
           <table>
             <thead><tr>
               <th>Flags</th><th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Product</th>
-              <th className="num">Amount (₱)</th><th>Last call result</th><th>Call date</th><th>Next action</th><th>Acknowledged by</th><th>Verified by</th><th>Proof (photo / video)</th>
+              <th className="num">Amount (₱)</th><th>Last call result</th><th>Call date</th><th>Call result</th><th>Acknowledged by</th><th>Verified by</th><th>Proof (photo / video)</th>
             </tr></thead>
             <tbody>
               {needs.map((o) => (
@@ -286,7 +288,7 @@ export default function App() {
                   <td className="num">{fmtAmt(o.amount)}</td>
                   <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
                   <td className="nowrap">{o.call_date || '—'}</td>
-                  <td>{o.next_action}</td>
+                  <td className="remarks">{excelCallResult(o)}</td>
                   <td><AckCell orderId={o.order_id} ack={acks[o.order_id]} onPick={pickAck} /></td>
                   <td>{o.verified_by || '—'}</td>
                   <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
@@ -334,7 +336,7 @@ export default function App() {
           <table>
             <thead><tr>
               <th>Order ID</th><th>Order date</th><th>Customer</th><th>Contact number</th><th>Affiliate</th><th className="num">Amount (₱)</th>
-              <th>TikTok status</th><th>Chat sent</th><th>Call result</th><th>Call date</th><th>Next action</th><th>Verified by</th>
+              <th>TikTok status</th><th>Chat sent</th><th>Last call result</th><th>Call date</th><th>Call result</th><th>Verified by</th>
               <th>Proof (photo / video)</th><th>Acknowledged by</th><th>Remarks</th>
             </tr></thead>
             <tbody>
@@ -350,7 +352,7 @@ export default function App() {
                   <td className="nowrap">{o.chat_sent || '—'}</td>
                   <td>{o.call_result || 'Not called'}{o.from_bty && <span className="note"> (BTY)</span>}</td>
                   <td className="nowrap">{o.call_date || '—'}</td>
-                  <td>{o.next_action}</td>
+                  <td className="remarks">{excelCallResult(o)}</td>
                   <td>{o.verified_by || '—'}</td>
                   <td><ProofCell orderId={o.order_id} proofs={proofsFor(o.order_id)} canEdit={canEdit} onView={() => setViewing(o.order_id)} onAdd={() => setAdding(o.order_id)} canceled={isCanceledOrder(o)} /></td>
                   <td><AckCell orderId={o.order_id} ack={acks[o.order_id]} onPick={pickAck} /></td>
