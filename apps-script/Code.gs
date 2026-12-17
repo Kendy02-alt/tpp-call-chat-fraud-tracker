@@ -28,6 +28,11 @@ var BTY_HOLD_TAB = 'HOLD_FOR_VERIFICATION';
 var BTY_REGISTER_TAB = 'CALL_RECON_REGISTER';
 // The site's "last update" follows this report's "Report generated (PHT)" line.
 var REPORT_TAB = 'FULFILLMENT_HOLD_REPORT';
+// When someone types a call result in HOLD_FOR_VERIFICATION, onEdit() keeps the exact date and time here
+// (Script Properties, one key per order) so the site always shows the latest call logged.
+var CALL_TS_PREFIX = 'ct:';
+var HOLD_EDIT_KEY = 'HOLD_LAST_EDIT';
+var TS_FORMAT = 'M/d/yyyy h:mm am/pm';
 
 /** Run once from the editor: creates PINs (if missing) and the Proofs tab. */
 function setup() {
@@ -59,6 +64,8 @@ function doPost(e) {
         return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), report: readReport_(), loadedAt: new Date().toISOString() });
       case 'proofs':
         return json_({ ok: true, role: role, proofs: readProofs_() });
+      case 'version':
+        return json_({ ok: true, role: role, version: dataVersion_() });
       case 'addProof':
         if (role !== 'edit') return json_({ ok: false, error: 'This PIN can view only. Use the editor PIN to add proof.' });
         return json_({ ok: true, proof: addProof_(req) });
@@ -101,8 +108,137 @@ function readReport_() {
 
 function readBty_() {
   var ss = SpreadsheetApp.getActive();
-  return { hold: table_(ss.getSheetByName(BTY_HOLD_TAB), 18), register: table_(ss.getSheetByName(BTY_REGISTER_TAB), 22) };
+  var props = PropertiesService.getScriptProperties().getProperties();
+  var callTimes = {};
+  for (var k in props) {
+    if (k.indexOf(CALL_TS_PREFIX) === 0) callTimes[k.slice(CALL_TS_PREFIX.length)] = Number(props[k]);
+  }
+  return {
+    hold: table_(ss.getSheetByName(BTY_HOLD_TAB), 18),
+    register: table_(ss.getSheetByName(BTY_REGISTER_TAB), 22),
+    callTimes: callTimes,
+    holdEditedAt: Number(props[HOLD_EDIT_KEY]) || null,
+  };
 }
+
+/**
+ * Changes whenever either sheet changes (any tab, by a person or a script), so the site can
+ * check every few seconds and reload only when something is new.
+ */
+function dataVersion_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('ver');
+  if (hit) return hit;
+  var a = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getLastUpdated().getTime();
+  var b = DriveApp.getFileById(TRACKER_SPREADSHEET_ID).getLastUpdated().getTime();
+  var c = Number(PropertiesService.getScriptProperties().getProperty(HOLD_EDIT_KEY)) || 0;
+  var v = [a, b, c].join('-');
+  cache.put('ver', v, 10);
+  return v;
+}
+
+/* ---------------- call date stamping (simple trigger) ---------------- */
+
+/**
+ * Runs by itself whenever someone types in this workbook (no setup needed).
+ * In HOLD_FOR_VERIFICATION:
+ *   - a Call Result typed or changed → that order's call time = now; the Verification Timestamp
+ *     is set to today's date and time if it is blank, time only, or from an earlier day;
+ *   - a Verification Timestamp typed as a time only (e.g. "11:23 AM") → today's date is added.
+ * Other columns and tabs are never touched.
+ */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var sh = e.range.getSheet();
+    if (sh.getName() !== BTY_HOLD_TAB) return;
+    var now = new Date();
+    var props = PropertiesService.getScriptProperties();
+    props.setProperty(HOLD_EDIT_KEY, String(now.getTime()));
+    stampCalls_(sh, e.range, now, props);
+  } catch (err) {
+    console.error('onEdit: ' + (err && err.message || err));
+  }
+}
+
+function stampCalls_(sh, range, now, props) {
+  var r1 = Math.max(range.getRow(), 2);
+  var r2 = range.getLastRow();
+  var n = r2 - r1 + 1;
+  if (n < 1 || n > 200) return; // a sort or a big paste: leave it alone
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  var colR = headerCol_(head, 'call result');
+  var colT = headerCol_(head, 'verification timestamp');
+  if (colR < 1 || colT < 1) return;
+  var c1 = range.getColumn(), c2 = range.getLastColumn();
+  var touchR = colR >= c1 && colR <= c2;
+  var touchT = colT >= c1 && colT <= c2;
+  if (!touchR && !touchT) return;
+
+  var tz = sh.getParent().getSpreadsheetTimeZone() || 'Asia/Manila';
+  var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  var ids = sh.getRange(r1, 1, n, 1).getDisplayValues();
+  var results = sh.getRange(r1, colR, n, 1).getDisplayValues();
+  var tsRange = sh.getRange(r1, colT, n, 1);
+  var tsShown = tsRange.getDisplayValues();
+  var keep = {};
+  for (var i = 0; i < n; i++) {
+    var id = String(ids[i][0]).trim();
+    if (!/^\d{15,}$/.test(id)) continue;
+    var shown = String(tsShown[i][0]).trim();
+    var cell = tsRange.getCell(i + 1, 1);
+    var when = null;
+    if (touchT && shown) {
+      var full = fullDate_(shown, tz);
+      if (full) when = full;
+      else {
+        var t = timeOnly_(shown);
+        if (t) {
+          when = Utilities.parseDate(today + ' ' + t, tz, 'yyyy-MM-dd HH:mm');
+          cell.setNumberFormat(TS_FORMAT).setValue(when);
+        }
+      }
+    } else if (touchR && String(results[i][0]).trim()) {
+      when = now;
+      var prev = fullDate_(shown, tz);
+      if (!prev || Utilities.formatDate(prev, tz, 'yyyy-MM-dd') !== today) cell.setNumberFormat(TS_FORMAT).setValue(now);
+      else when = prev; // already dated today: the call time typed there wins
+    }
+    if (when) keep[CALL_TS_PREFIX + id] = String(when.getTime());
+  }
+  props.setProperties(keep);
+}
+
+function headerCol_(head, name) {
+  for (var i = 0; i < head.length; i++) {
+    if (String(head[i]).replace(/[^a-z ]/gi, '').trim().toLowerCase().indexOf(name) === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** "11:23 AM", "11:44:AM", "2:33 Pm", "13:05" → "HH:mm"; anything with a date → null. */
+function timeOnly_(s) {
+  var m = String(s).match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*:?\s*([ap]\.?m\.?)?$/i);
+  if (!m) return null;
+  var h = Number(m[1]) % 24;
+  if (m[3]) h = (Number(m[1]) % 12) + (/^p/i.test(m[3]) ? 12 : 0);
+  return (h < 10 ? '0' : '') + h + ':' + m[2];
+}
+
+/** A shown timestamp that carries a date ("12/17/2026 11:23 AM", "Dec 17, 2026 11:23 AM") → Date. */
+function fullDate_(s, tz) {
+  s = String(s).trim();
+  var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]m)?)?/i);
+  if (m) {
+    var h = m[4] ? Number(m[4]) : 0;
+    if (m[6]) h = (h % 12) + (/^p/i.test(m[6]) ? 12 : 0);
+    var str = m[3] + '-' + pad2_(m[1]) + '-' + pad2_(m[2]) + ' ' + pad2_(h) + ':' + (m[5] || '00');
+    return Utilities.parseDate(str, tz, 'yyyy-MM-dd HH:mm');
+  }
+  return null;
+}
+
+function pad2_(x) { x = String(x); return x.length < 2 ? '0' + x : x; }
 
 function table_(sh, width) {
   if (!sh) return [];
