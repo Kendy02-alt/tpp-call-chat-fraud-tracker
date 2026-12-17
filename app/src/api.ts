@@ -66,6 +66,11 @@ export async function fetchData(pin: string) {
   return call<{ role: Role; tracker: string[][]; proofs: Proof[]; bty?: BtyTables; report?: ReportStatus | null; loadedAt: string }>({ action: 'data', pin });
 }
 
+/** Cheap check: changes whenever either sheet changes. */
+export async function fetchVersion(pin: string) {
+  return call<{ version: string }>({ action: 'version', pin });
+}
+
 export async function fetchProofs(pin: string) {
   return call<{ proofs: Proof[] }>({ action: 'proofs', pin });
 }

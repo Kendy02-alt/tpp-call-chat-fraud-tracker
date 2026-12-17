@@ -137,3 +137,53 @@ describe('canceled orders take no new proof', () => {
     expect(isCanceledOrder(o({ tiktok_status: 'Completed' }))).toBe(false);
   });
 });
+
+describe('latest call logged', () => {
+  it('reads the many call-date shapes in the BTY sheets', async () => {
+    const { sheetTime, callDateText } = await import('./tracker');
+    const ph = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h - 8, mi);
+    expect(sheetTime('12/17/2026 11:23 AM')).toBe(ph(2026, 12, 17, 11, 23));
+    expect(sheetTime('Oct 28, 2026')).toBe(ph(2026, 10, 28));
+    expect(sheetTime('46323')).toBe(ph(2026, 10, 28));
+    expect(sheetTime('12:56 pm\nNOVEMBER 24', 2026)).toBe(ph(2026, 11, 24, 12, 56));
+    expect(sheetTime('Nov 9\ncalled 3:35pm', 2026)).toBe(ph(2026, 11, 9, 15, 35));
+    expect(sheetTime('11:23 AM')).toBeNull();
+    expect(sheetTime('0.474305555555556')).toBeNull();
+    expect(callDateText('11:23 AM', null)).toBe('11:23 AM (date not recorded)');
+    expect(callDateText('0.474305555555556', null)).toBe('11:23 AM (date not recorded)');
+  });
+  it('reads the typed call result', async () => {
+    const { holdCallResult } = await import('./tracker');
+    expect(holdCallResult('CONFIRMED, for SHIP OUT')).toBe('Confirmed');
+    expect(holdCallResult('CUSTOMER DENIED, did not order')).toBe('Denied');
+    expect(holdCallResult('NO ANSWER, call attempt')).toBe('No Answer');
+    expect(holdCallResult('OUT OF COVERAGE')).toBe('Cannot Be Reached');
+    expect(holdCallResult('WRONG NUMBER PROVIDED')).toBe('Wrong Number');
+    expect(holdCallResult('CANCELED BY CUSTOMER')).toBe('');
+  });
+  it('takes the newer BTY call over an older tracker call, and moves the badge', () => {
+    const t = [H, row('580000000000000005', { 'Call Result': 'No Answer', Called: 'TRUE', 'Call Date': '12/10/2026 11:00 AM' })];
+    const typed = Date.UTC(2026, 11, 17, 11 - 8, 23);
+    const bty = {
+      register: [REG],
+      hold: [HOLD, hold('580000000000000005', { '✎ Call Result': 'CONFIRMED, for SHIP OUT', '✎ Verification Timestamp': '11:23 AM' })],
+      callTimes: { '580000000000000005': typed },
+      holdEditedAt: typed,
+    };
+    const m = mergeBty(parseTracker(t), bty);
+    expect(m[0].call_result).toBe('Confirmed');
+    expect(m[0].call_ts).toBe(typed);
+    expect(m[0].call_date).toMatch(/Dec 17, 2026/);
+    const f = freshness(m, 24, typed + 60e3, Date.UTC(2026, 11, 10, 0, 40), typed);
+    expect(f.last_call).toBe(typed);
+    expect(f.last_updated).toBe(typed);
+    expect(f.basis).toBe('sheet');
+  });
+  it('keeps the tracker call when it is the newer one', () => {
+    const t = [H, row('580000000000000006', { 'Call Result': 'Confirmed', Called: 'TRUE', 'Call Date': '12/16/2026 3:00 PM' })];
+    const bty = { register: [REG], hold: [HOLD, hold('580000000000000006', { '✎ Call Result': 'NO ANSWER', '✎ Verification Timestamp': '12/15/2026 10:00 AM' })] };
+    const m = mergeBty(parseTracker(t), bty);
+    expect(m[0].call_result).toBe('Confirmed');
+    expect(m[0].call_date).toBe('12/16/2026 3:00 PM');
+  });
+});

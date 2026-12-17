@@ -33,4 +33,6 @@ export const CONFIG = {
   highUnits: 5,
   /** Reload the data on its own every N minutes while the page is open. */
   autoRefreshMinutes: 5,
+  /** How often (seconds) the page asks whether either sheet changed; it reloads right away when one did. */
+  changeCheckSeconds: 20,
 };

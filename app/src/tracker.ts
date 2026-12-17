@@ -164,16 +164,20 @@ export function reportTime(s?: string | null): number | null {
   return null;
 }
 
-export function freshness(orders: Order[], staleHours: number, now = Date.now(), reportTs: number | null = null) {
+export function freshness(orders: Order[], staleHours: number, now = Date.now(), reportTs: number | null = null, sheetEditTs: number | null = null) {
   // The newest order that has come in counts as an update too: whichever is later, it or the report, sets the time.
   let newest: Order | null = null;
   for (const o of orders) if (o.order_ts && o.order_ts <= now && (!newest || o.order_ts > (newest.order_ts || 0))) newest = o;
   const orderTs = newest?.order_ts || 0;
   const fallback = Math.max(0, ...orders.map((o) => o.status_checked_ts || 0));
   const base = reportTs ?? fallback;
-  const last = Math.max(base, orderTs);
-  const basis: 'order' | 'report' | 'tracker' = last && last === orderTs && orderTs > base ? 'order' : reportTs != null ? 'report' : 'tracker';
-  const lastCall = Math.max(0, ...orders.filter((o) => o.called).map((o) => o.call_ts || 0));
+  const lastCall = Math.max(0, ...orders.filter((o) => o.called).map((o) => (o.call_ts && o.call_ts <= now + 6e4 ? o.call_ts : 0)));
+  // Typing in HOLD_FOR_VERIFICATION (or logging a call) counts as an update too.
+  const edit = Math.max(sheetEditTs && sheetEditTs <= now + 6e4 ? sheetEditTs : 0, lastCall);
+  const last = Math.max(base, orderTs, edit);
+  const basis: 'order' | 'report' | 'tracker' | 'sheet' =
+    last && last === edit && edit > Math.max(base, orderTs) ? 'sheet'
+      : last && last === orderTs && orderTs > base ? 'order' : reportTs != null ? 'report' : 'tracker';
   const hours = last ? (now - last) / 36e5 : null;
   return {
     last_updated: last || null,
@@ -250,7 +254,67 @@ export const shiftDay = (iso: string, days: number) => {
 
 /* ---------------- BTY workbook (live) ---------------- */
 
-export interface BtyTables { hold?: string[][]; register?: string[][] }
+export interface BtyTables {
+  hold?: string[][];
+  register?: string[][];
+  /** Exact time a call result was typed in HOLD_FOR_VERIFICATION (kept by the sheet's onEdit), per order ID. */
+  callTimes?: Record<string, number>;
+  /** Last time anyone typed in HOLD_FOR_VERIFICATION. */
+  holdEditedAt?: number | null;
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * Call dates in the BTY sheets come in many shapes: "12/17/2026 11:23 AM", "Oct 28, 2026",
+ * "12:56 pm\nNOVEMBER 24", "Nov 9\ncalled 3:35pm", or a raw sheet serial ("46323").
+ * Returns epoch ms (Philippine time), or null when there is no date (a time alone, e.g. "11:23 AM").
+ */
+export function sheetTime(raw: string, year = new Date().getUTCFullYear()): number | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const direct = phTimestamp(s);
+  if (direct) return direct;
+  const serial = s.match(/^(\d{5})(?:\.(\d+))?$/);
+  if (serial) {
+    const days = Number(s);
+    const ms = Math.round((days - 25569) * 864e5); // sheet serial → UTC wall clock; sheet is PH time
+    return ms - 8 * 36e5;
+  }
+  const mo = s.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?/);
+  if (!mo) return null;
+  const y = mo[3] ? Number(mo[3]) : year;
+  const t = s.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m/i);
+  let h = 0, mi = 0;
+  if (t) { h = (Number(t[1]) % 12) + (/p/i.test(t[3]) ? 12 : 0); mi = Number(t[2]); }
+  return Date.UTC(y, MONTHS.indexOf(mo[1]), Number(mo[2]), h - 8, mi);
+}
+
+/** Reads the call result as typed in HOLD_FOR_VERIFICATION. Not a call outcome (e.g. "CANCELED BY CUSTOMER") → ''. */
+export function holdCallResult(text: string): string {
+  const t = String(text || '').toUpperCase();
+  if (!t) return '';
+  if (/DENIED|DID NOT ORDER|DIDN'T ORDER|HINDI NAG ?ORDER|NOT MY ORDER/.test(t)) return 'Denied';
+  if (/CONFIRM/.test(t)) return 'Confirmed';
+  if (/WRONG NUMBER|INCORRECT NUMBER/.test(t)) return 'Wrong Number';
+  if (/CANNOT BE REACH|CAN'T BE REACH|OUT OF COVERAGE|UNREACHABLE|NOT REACHABLE/.test(t)) return 'Cannot Be Reached';
+  if (/NO ANSWER|UNATTENDED|NOT ANSWER|CALLBACK|CALL BACK/.test(t)) return 'No Answer';
+  return '';
+}
+
+/** What to show as the call date: the exact time when known, else what the sheet says (a time alone is marked). */
+export function callDateText(raw: string, ts: number | null): string {
+  if (ts) return fmtPH(ts);
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^0?\.\d+$/.test(s)) { // a time alone, stored as a fraction of a day
+    const mins = Math.round(Number(s) * 1440);
+    const h = Math.floor(mins / 60) % 24, mi = mins % 60;
+    return `${(h % 12) || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} (date not recorded)`;
+  }
+  if (/^\d+(\.\d+)?$/.test(s)) return '';
+  return /^\d{1,2}:\d{2}/.test(s) && !/\d{4}|[a-z]{3}/i.test(s.replace(/[ap]\.?m/i, '')) ? `${s} (date not recorded)` : s.replace(/\s+/g, ' ');
+}
 
 export interface BtyInfo {
   case_status: string;
@@ -266,6 +330,10 @@ export interface BtyInfo {
   monitoring: string;
   tiktok_status: string;
   last_call: string;
+  /** Newest known call time for this order (typed-in timestamp, Verification Timestamp or register Last Call Date). */
+  call_ts: number | null;
+  /** Call result as typed in HOLD_FOR_VERIFICATION, read as Confirmed / Denied / No Answer / … ('' if not a call outcome). */
+  hold_result: string;
   on_hold_list: boolean;
   conflict: string;
 }
@@ -344,6 +412,7 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
     release: hold.find('release authorization'), monitoring: hold.find('current monitoring status'), note: hold.find('note'),
   };
 
+  const callTimes = bty?.callTimes || {};
   const info = (id: string): BtyInfo | null => {
     const r = reg.m.get(id);
     const h = hold.m.get(id);
@@ -354,6 +423,8 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
       release: g(h, H.release) || g(r, R.release), next: g(r, R.next), risk: g(h, H.risk) || g(r, R.risk),
       verif_status: g(h, H.verif) || g(r, R.verif), verified_by: g(h, H.by), verified_at: g(h, H.at), note: g(h, H.note),
       monitoring: g(h, H.monitoring), tiktok_status: g(r, R.tiktok), last_call: g(r, R.last), on_hold_list: !!h, conflict: '',
+      call_ts: Math.max(0, callTimes[id] || 0, sheetTime(g(h, H.at)) || 0, sheetTime(g(r, R.last)) || 0) || null,
+      hold_result: holdCallResult(g(h, H.result)),
     };
   };
 
@@ -361,12 +432,20 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
     const b = info(o.order_id);
     const m: MergedOrder = { ...o, source: 'tracker', from_bty: false, bty: b };
     if (!b) return m;
-    const mapped = OUTCOME_MAP[b.outcome.toUpperCase()] || '';
+    const mapped = b.hold_result || OUTCOME_MAP[b.outcome.toUpperCase()] || '';
     const conclusive = (x: string) => x === 'Confirmed' || x === 'Denied';
-    if (mapped && (!o.call_result || (isNoAnswer(o) && conclusive(mapped)))) {
+    // A call logged in BTY after the tracker's call is the latest call: its result and time win.
+    const newer = !!(mapped && b.call_ts && (!o.call_ts || b.call_ts > o.call_ts));
+    if (newer) {
       m.call_result = mapped;
       m.called = true;
-      if (!m.call_date) m.call_date = b.verified_at || b.last_call;
+      m.call_ts = b.call_ts;
+      m.call_date = callDateText('', b.call_ts);
+      m.from_bty = true;
+    } else if (mapped && (!o.call_result || (isNoAnswer(o) && conclusive(mapped)))) {
+      m.call_result = mapped;
+      m.called = true;
+      if (!m.call_date) { m.call_ts = b.call_ts; m.call_date = callDateText(b.verified_at || b.last_call, b.call_ts); }
       m.from_bty = true;
     } else if (mapped && conclusive(mapped) && conclusive(o.call_result) && mapped !== o.call_result) {
       b.conflict = `Tracker says ${o.call_result}; BTY says ${mapped}`;
@@ -387,7 +466,7 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
     const od = h(H.date);
     const day = phDay(od);
     if (!opts.all && minDay && day && day < minDay) continue;
-    const mapped = OUTCOME_MAP[b.outcome.toUpperCase()] || '';
+    const mapped = b.hold_result || OUTCOME_MAP[b.outcome.toUpperCase()] || '';
     const amt = Number((h(H.amount) || (r ? r(R.amount) : '')).replace(/[^0-9.-]/g, ''));
     const o: MergedOrder = {
       order_id: id, order_day: day, order_date: od, order_ts: phTimestamp(od),
@@ -396,7 +475,7 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
       amount: Number.isFinite(amt) && amt ? amt : null,
       tiktok_status: b.tiktok_status || statusFromMonitoring(b.monitoring, b.case_status),
       status_checked: '', status_checked_ts: null, chat_sent: '', replied: false, answer: '',
-      called: !!mapped, call_date: mapped ? b.verified_at || b.last_call : '', call_ts: null, call_result: mapped,
+      called: !!mapped, call_date: mapped ? callDateText(b.verified_at || b.last_call, b.call_ts) : '', call_ts: mapped ? b.call_ts : null, call_result: mapped,
       call_check: '', next_action: '', remarks: b.note ? `From BTY hold list. ${b.note}` : 'From BTY hold list (not yet in the tracker tab).',
       verified_by: b.verified_by, source: 'bty', from_bty: !!mapped, bty: b,
     };
@@ -418,7 +497,7 @@ export function mergeBty(orders: Order[], bty?: BtyTables | null, opts: { all?: 
         amount: Number.isFinite(amt) && amt ? amt : null,
         tiktok_status: b.tiktok_status || statusFromMonitoring('', b.case_status),
         status_checked: '', status_checked_ts: null, chat_sent: '', replied: false, answer: '',
-        called: !!mapped, call_date: mapped ? b.last_call : '', call_ts: null, call_result: mapped,
+        called: !!mapped, call_date: mapped ? callDateText(b.last_call, b.call_ts) : '', call_ts: mapped ? b.call_ts : null, call_result: mapped,
         call_check: '', next_action: '', remarks: 'From BTY call register only.',
         verified_by: '', source: 'bty', from_bty: !!mapped, bty: b,
       };

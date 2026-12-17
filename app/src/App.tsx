@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
-import { PinError, fetchData, fetchProofs, loadSession, saveSession, type Proof, type Session } from './api';
+import { PinError, fetchData, fetchProofs, fetchVersion, loadSession, saveSession, type Proof, type Session } from './api';
 import {
   allList, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
@@ -71,12 +71,34 @@ export default function App() {
     } catch (e) { handleErr(e, setLoad); }
   }, [handleErr]);
 
+  // Reload as soon as either sheet changes: a cheap version check every few seconds,
+  // plus a full reload every few minutes and whenever the page comes back into view.
+  const version = useRef('');
   useEffect(() => {
     if (!session) return;
-    refresh(session);
+    let busy = false;
+    const check = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const v = (await fetchVersion(session.pin)).version;
+        if (version.current && v !== version.current) await refresh(session);
+        version.current = v;
+      } catch { /* the next check or full reload will catch up */ }
+      finally { busy = false; }
+    };
+    refresh(session).then(check);
+    const poll = setInterval(check, CONFIG.changeCheckSeconds * 1000);
     const t = setInterval(() => refresh(session), CONFIG.autoRefreshMinutes * 60_000);
     const clock = setInterval(() => setTick((n) => n + 1), 60_000); // keeps "hours since" current
-    return () => { clearInterval(t); clearInterval(clock); };
+    const onShow = () => { if (!document.hidden) check(); };
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', onShow);
+    return () => {
+      clearInterval(poll); clearInterval(t); clearInterval(clock);
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('focus', onShow);
+    };
   }, [session, refresh]);
 
   const doSignIn = async (e: React.FormEvent) => {
@@ -119,8 +141,10 @@ export default function App() {
   const btyFilled = merged.filter((o) => o.from_bty).length;
   const sum = useMemo(() => summary(merged, range), [merged, range]);
   const reportTs = reportTime(report?.generated);
-  const fresh = freshness(merged, CONFIG.staleHours, Date.now(), reportTs);
-  const reportLabel = fresh.basis === 'order'
+  const fresh = freshness(merged, CONFIG.staleHours, Date.now(), reportTs, bty?.holdEditedAt ?? null);
+  const reportLabel = fresh.basis === 'sheet'
+    ? 'a call result was logged in HOLD_FOR_VERIFICATION'
+    : fresh.basis === 'order'
     ? `new order ${fresh.newest_order_id} came in`
     : fresh.basis === 'report'
       ? `${report?.reportId ? report.reportId + ' · ' : ''}from FULFILLMENT_HOLD_REPORT`
@@ -199,7 +223,7 @@ export default function App() {
         {ready && fresh.new_not_called > 0 && <div className="pill bad"><i className="dot" /><span><b>{fresh.new_not_called}</b> new open orders still waiting for a first call</span></div>}
         {ready && <div className="pill"><i className="dot muted" /><span>Latest call logged: <b>{fmtPH(fresh.last_call)}</b></span></div>}
         {ready && bty && <div className="pill"><i className="dot ok-dot" /><span>BTY workbook read live{btyFilled ? <> · <b>{btyFilled}</b> call results taken from BTY</> : ''}{btyOnly ? <> · <b>{btyOnly}</b> hold-list orders not yet in the tracker tab</> : ''}</span></div>}
-        {load.at && <div className="pill"><i className="dot muted" /><span>Data loaded {new Date(load.at).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })} · refreshes every {CONFIG.autoRefreshMinutes} min</span></div>}
+        {load.at && <div className="pill"><i className="dot muted" /><span>Data loaded {new Date(load.at).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })} · updates by itself when the sheets change</span></div>}
       </div>
       {load.status === 'error' && <p className="err">The tracker couldn't load: {load.message}</p>}
 
