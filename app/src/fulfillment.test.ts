@@ -59,9 +59,31 @@ describe('Fulfillment New Orders Tracker', () => {
     expect(x.history).toHaveLength(4);
     expect(x.history[0].to).toBe('CONFIRM FOR SHIPOUT');
     expect(x.history.find((h) => h.what === 'Acknowledged by' && h.to === 'Sir Lawrence')!.from).toBe('Sir Nice');
-    expect(x.last_updated).toBe('2026-12-18 12:10 PHT');
+    // Acknowledgements and decisions go to History; they never change the order's TikTok time.
+    expect(x.last_updated).toBe('12/18/2026 11:30:46 AM');
     // A decision on one order leaves the others alone.
     expect(o.find((r) => r.order_id === '587875187134728178')!.decision).toBeNull();
+  });
+
+  it("uses TikTok's own timestamps, never the sync time", () => {
+    const p = base();
+    // Every row was synced at the same time, as happens on each sync.
+    p.orders = p.orders.map((r) => { const c = [...r]; c[11] = '12/18/2026 3:05 PM'; return c; });
+    p.orders[1] = [...p.orders[1], '12/18/2026 2:22:36 PM', 'Order ready to ship'];
+    const o = buildOrders(p);
+    const by = (id: string) => o.find((x) => x.order_id === id)!;
+    expect(by('587875849428240091').last_updated).toBe('12/18/2026 11:30:46 AM'); // no newer TikTok event: creation time
+    expect(by('587873101900318560').last_updated).toBe('12/18/2026 8:30:14 AM');
+    expect(by('587875187134728178').last_updated).toBe('12/18/2026 2:22:36 PM'); // TikTok's own update
+    expect(by('587875187134728178').tiktok_event).toBe('Order ready to ship');
+    expect(new Set(o.map((x) => x.last_updated)).size).toBe(o.length); // each order keeps its own time
+    expect(o.every((x) => x.last_synced === '12/18/2026 3:05 PM')).toBe(true); // sync time stays separate
+
+    // A second sync later in the day changes Last Synced only.
+    const p2 = { ...p, orders: p.orders.map((r) => { const c = [...r]; c[11] = '12/18/2026 4:05 PM'; return c; }) };
+    const o2 = buildOrders(p2);
+    expect(o2.map((x) => [x.order_id, x.last_updated, x.order_date])).toEqual(o.map((x) => [x.order_id, x.last_updated, x.order_date]));
+    expect(o2.every((x) => x.last_synced === '12/18/2026 4:05 PM')).toBe(true);
   });
 
   it('shows today only by default, and the summary follows the records', () => {

@@ -164,8 +164,8 @@ export function FulfillmentTracker({ session, reloadKey, onPinError }: { session
                 <th>Contact number</th><th>Order details</th>
                 {th('amount', 'Total amount')}{th('affiliate', 'Affiliate')}
                 <th>Watchlist warning</th>
-                {th('ack', 'Acknowledged by')}{th('decision', 'Order action')}{th('last_updated_ts', 'Last updated')}
-                <th>History</th>
+                {th('ack', 'Acknowledged by')}{th('decision', 'Order action')}{th('last_updated_ts', 'Last updated (TikTok)')}
+                <th>Last synced</th><th>History</th>
               </tr>
             </thead>
             <tbody>
@@ -181,12 +181,13 @@ export function FulfillmentTracker({ session, reloadKey, onPinError }: { session
                   <td>{o.watchlist ? <span className="wl-tag">WATCHLIST ALERT</span> : <span className="muted">—</span>}</td>
                   <td><AckCell orderId={o.order_id} ack={o.ack ? { by: o.ack.by, at: o.ack.at } : undefined} onPick={pickAck} /></td>
                   <td><DecisionCell o={o} onSave={setDecision} /></td>
-                  <td className="nowrap small">{o.last_updated || '—'}</td>
+                  <td className="nowrap small">{o.last_updated || '—'}{(o.tiktok_event || o.last_updated === o.order_date) && <div className="muted small">{o.tiktok_event || 'Customer created order'}</div>}</td>
+                  <td className="nowrap small muted">{o.last_synced || '—'}</td>
                   <td><button type="button" className="linkbtn" onClick={() => setHistoryOf(o)}>{o.history.length ? `${o.history.length} change${o.history.length > 1 ? 's' : ''}` : 'None'}</button></td>
                 </tr>
               ))}
               {!rows.length && (
-                <tr><td colSpan={12} className="muted empty">
+                <tr><td colSpan={13} className="muted empty">
                   {load.status === 'loading' && !data ? 'Loading…' : ofDay.length ? 'No orders match these filters.' : `No orders${isToday ? ' yet today' : ` on ${day}`}.`}
                 </td></tr>
               )}

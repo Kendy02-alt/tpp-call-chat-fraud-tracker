@@ -38,11 +38,17 @@ export interface NewOrder {
   affiliate_name: string;
   tiktok_status: string;
   first_seen: string;
+  /** When this tracker last read the order from Seller Center. Changes every sync; never used as the order's time. */
   last_synced: string;
+  /** Newest timestamp in the order's TikTok "Order history" (column N), as TikTok shows it. */
+  tiktok_updated: string;
+  /** The TikTok Order history event at that time (column O), e.g. "Order ready to ship". */
+  tiktok_event: string;
   note: string;
   watchlist: boolean;
   ack: AckRow | null;
   decision: DecisionRow | null;
+  /** TikTok's own last update for the order: column N, or the order's creation time (column B) when TikTok shows nothing newer. Never the sync time. */
   last_updated: string;
   last_updated_ts: number | null;
   history: HistoryItem[];
@@ -62,6 +68,7 @@ export interface HistoryItem {
 const COL = {
   id: 0, date: 1, name: 2, contact: 3, details: 4, amount: 5, payment: 6,
   affiliate: 7, affiliateName: 8, status: 9, firstSeen: 10, lastSynced: 11, note: 12,
+  tiktokUpdated: 13, tiktokEvent: 14,
 };
 
 const g = (r: string[], i: number) => (r[i] ?? '').toString().trim();
@@ -122,9 +129,13 @@ export function buildOrders(p: NewOrdersPayload): NewOrder[] {
     }
     history.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
 
-    const stamps = [g(r, COL.lastSynced), lastAck?.at || '', lastDec?.at || ''].filter(Boolean);
-    let lu = '', luTs: number | null = null;
-    for (const s of stamps) { const t = phTime(s); if (t != null && (luTs == null || t > luTs)) { luTs = t; lu = s; } }
+    // "Last updated" is TikTok's time for the order, never the sync time or an acknowledgement/decision time
+    // (those stay in History). Use the newest TikTok Order history timestamp; fall back to the order's creation time.
+    const tkUpd = g(r, COL.tiktokUpdated);
+    const tkUpdTs = phTime(tkUpd);
+    const useTk = tkUpdTs != null && (ts == null || tkUpdTs >= ts);
+    const lu = useTk ? tkUpd : g(r, COL.date);
+    const luTs = useTk ? tkUpdTs : ts;
 
     out.push({
       order_id: id,
@@ -142,6 +153,8 @@ export function buildOrders(p: NewOrdersPayload): NewOrder[] {
       tiktok_status: g(r, COL.status),
       first_seen: g(r, COL.firstSeen),
       last_synced: g(r, COL.lastSynced),
+      tiktok_updated: tkUpd,
+      tiktok_event: g(r, COL.tiktokEvent),
       note: g(r, COL.note),
       // Missing affiliate → never flagged. Match on the exact creator username, not the display name.
       watchlist: !!aff && watch.has(normHandle(aff)),
@@ -264,7 +277,7 @@ export const EXPORT_HEADER = [
   'Order Date', 'Order ID', 'Full Name', 'Contact Number', 'Order Details', 'Total Amount (PHP)', 'Payment',
   'Affiliate (username)', 'Affiliate Name', 'Watchlist Warning', 'TikTok Status',
   'Acknowledged By', 'Acknowledged At', 'Fulfillment Decision', 'Decision Reason', 'Decided By', 'Decided At',
-  'Last Synced', 'Last Updated', 'Note',
+  'Last Updated (TikTok)', 'TikTok Last Event', 'Last Synced (tracker)', 'Note',
 ];
 
 export function exportRow(o: NewOrder): (string | number | null)[] {
@@ -272,6 +285,6 @@ export function exportRow(o: NewOrder): (string | number | null)[] {
     o.order_date, o.order_id, o.name, o.contact, o.details, o.amount, o.payment,
     o.affiliate, o.affiliate_name, o.watchlist ? 'WATCHLIST ALERT' : '', o.tiktok_status,
     o.ack?.by || '', o.ack?.at || '', o.decision?.decision || '', o.decision?.reason || '', o.decision?.who || '', o.decision?.at || '',
-    o.last_synced, o.last_updated, o.note,
+    o.last_updated, o.tiktok_event || (o.last_updated === o.order_date ? 'Customer created order' : ''), o.last_synced, o.note,
   ];
 }
