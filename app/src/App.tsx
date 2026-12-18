@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG } from './config';
 import { PinError, acknowledge, fetchData, fetchProofs, fetchVersion, loadSession, saveSession, type Acks, type Proof, type Session } from './api';
 import { AckCell } from './Ack';
+import { FulfillmentTracker } from './Fulfillment';
 import {
   allList, contactGap, daily, fmtPH, freshness, kpiList, KPI_LISTS, units, orderOutcome, OUTCOMES, isCanceledOrder, reportTime, type ReportStatus, isNew, isStale, mergeBty, proofOnlyOrders, needList, parseTracker, shiftDay, summary, todayPH,
   type BtyTables, type DateRange, type ListFilter, type MergedOrder, type Order,
@@ -51,6 +52,8 @@ export default function App() {
   const [query, setQuery] = useState(() => { try { return decodeURIComponent((location.hash.match(/order=([^&]*)/) || [])[1] || ''); } catch { return ''; } });
   const finderRef = useRef<HTMLInputElement>(null);
   const [proofs, setProofs] = useState<Proof[]>([]);
+  const view = useView();
+  const [ftKey, setFtKey] = useState(0);
   const [acks, setAcks] = useState<Acks>({});
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   const [proofLoad, setProofLoad] = useState<Load>({ status: 'idle' });
@@ -103,7 +106,7 @@ export default function App() {
       busy = true;
       try {
         const v = (await fetchVersion(session.pin)).version;
-        if (version.current && v !== version.current) await refresh(session);
+        if (version.current && v !== version.current) { setFtKey((k) => k + 1); await refresh(session); }
         version.current = v;
       } catch { /* the next check or full reload will catch up */ }
       finally { busy = false; }
@@ -223,13 +226,14 @@ export default function App() {
 
   const activeRange = Object.entries(RANGES).find(([, r]) => { const g = r.get(); return g.from === range.from && g.to === range.to; })?.[0];
 
-  return (
+  const signOut = () => { saveSession(null); setSession(null); setOrders([]); setProofs([]); setLoad({ status: 'idle' }); };
+  const tiktokPage = (
     <div className="page">
       <Header>
         <div className="who">
           <span>{session.name} · {canEdit ? 'Editor' : 'Viewer'}</span>
           <button type="button" className="btn" onClick={() => refresh(session)} disabled={load.status === 'loading'}>{load.status === 'loading' ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" className="btn" onClick={() => { saveSession(null); setSession(null); setOrders([]); setProofs([]); setLoad({ status: 'idle' }); }}>Sign out</button>
+          <button type="button" className="btn" onClick={signOut}>Sign out</button>
         </div>
       </Header>
 
@@ -404,6 +408,75 @@ export default function App() {
         <ProofUpload orderId={adding} session={session} onClose={() => setAdding(null)}
           onSaved={() => { const id = adding; setAdding(null); refreshProofs(session).then(() => setViewing(id)); }} />
       )}
+    </div>
+  );
+
+  return (
+    <Shell view={view} who={`${session.name} · ${canEdit ? 'Editor' : 'Viewer'}`} onSignOut={signOut}>
+      {view === 'fulfillment'
+        ? <div className="page"><FulfillmentTracker session={session} reloadKey={ftKey} onPinError={signOut} /></div>
+        : tiktokPage}
+    </Shell>
+  );
+}
+
+type View = 'tiktok' | 'fulfillment';
+const viewFromHash = (): View => (/^#\/?fulfillment/.test(window.location.hash) ? 'fulfillment' : 'tiktok');
+
+/** Hash route (#/fulfillment), so GitHub Pages needs no server routing. */
+function useView(): View {
+  const [view, setView] = useState<View>(viewFromHash);
+  useEffect(() => {
+    const on = () => { setView(viewFromHash()); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return view;
+}
+
+const NAV: { key: string; label: string; icon: string; href?: string; soon?: boolean }[] = [
+  { key: 'tiktok', label: 'TikTok', icon: 'TT', href: '#/tiktok' },
+  { key: 'shopee', label: 'Shopee', icon: 'SH', soon: true },
+  { key: 'lazada', label: 'Lazada', icon: 'LZ', soon: true },
+  { key: 'fulfillment', label: 'Fulfillment New Orders Tracker', icon: 'FT', href: '#/fulfillment' },
+];
+
+function Shell({ view, who, onSignOut, children }: { view: View; who: string; onSignOut: () => void; children: React.ReactNode }) {
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('tpp-side') === 'collapsed'; } catch { return false; } });
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { localStorage.setItem('tpp-side', next ? 'collapsed' : 'open'); } catch { /* private mode */ }
+  };
+  useEffect(() => { setOpen(false); }, [view]);
+  return (
+    <div className="layout">
+      <button type="button" className="btn menu-btn" onClick={() => setOpen(true)} aria-label="Open menu">☰ Menu</button>
+      {open && <div className="side-scrim" onClick={() => setOpen(false)} />}
+      <nav className={`side ${collapsed ? 'collapsed' : ''} ${open ? 'open' : ''}`} aria-label="Platforms">
+        <div className="side-top">
+          <div className="side-brand">Third Party Platform<br />Order Control</div>
+          <button type="button" className="side-toggle" onClick={() => (open ? setOpen(false) : toggle())}
+            aria-label={open ? 'Close menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand' : 'Collapse'}>
+            {open ? '×' : collapsed ? '»' : '«'}
+          </button>
+        </div>
+        {NAV.map((n) => n.soon ? (
+          <button key={n.key} type="button" className="nav" disabled title={`${n.label}: coming soon`}>
+            <span className="nav-icon">{n.icon}</span><span className="nav-text">{n.label}</span><span className="soon">Soon</span>
+          </button>
+        ) : (
+          <a key={n.key} className={`nav ${view === n.key ? 'active' : ''}`} href={n.href} aria-current={view === n.key ? 'page' : undefined} title={n.label}>
+            <span className="nav-icon">{n.icon}</span><span className="nav-text">{n.label}</span>
+          </a>
+        ))}
+        <div style={{ marginTop: 'auto' }} className="nav-text small muted">
+          <div style={{ padding: '8px 10px' }}>{who}</div>
+          <button type="button" className="btn" style={{ marginLeft: 10 }} onClick={onSignOut}>Sign out</button>
+        </div>
+      </nav>
+      <div className="main">{children}</div>
     </div>
   );
 }

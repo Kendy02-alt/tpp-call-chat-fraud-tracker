@@ -76,6 +76,16 @@ export async function fetchVersion(pin: string) {
   return call<{ version: string }>({ action: 'version', pin });
 }
 
+/** Fulfillment New Orders Tracker: today's orders, sync status, watchlist, acknowledgements and decisions. */
+export async function fetchNewOrders(pin: string) {
+  return call<{ newOrders: import('./fulfillment').NewOrdersPayload }>({ action: 'newOrders', pin });
+}
+
+/** Records HOLD / CANCELED / CONFIRM FOR SHIPOUT in the tracker only (nothing changes in Seller Center). '' clears it. */
+export async function decide(s: Session, orderId: string, decision: string, reason: string) {
+  return call<{ newOrders: import('./fulfillment').NewOrdersPayload }>({ action: 'decide', pin: s.pin, orderId, decision, reason, name: s.name });
+}
+
 /** Works with the viewer PIN and the editor PIN. by = '' clears the pick. */
 export async function acknowledge(s: Session, orderId: string, by: string) {
   return call<{ ack: Ack & { order_id: string }; acks: Acks }>({ action: 'acknowledge', pin: s.pin, orderId, by, name: s.name });
