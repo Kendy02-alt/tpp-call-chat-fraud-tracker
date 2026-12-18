@@ -14,7 +14,8 @@
     "d3-scale": "^4.0.2",
     "d3-shape": "^3.2.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "write-excel-file": "^2.3.10"
   },
   "devDependencies": {
     "@types/d3-array": "^3.2.1",
