@@ -179,13 +179,17 @@ export default function App() {
   const all = useMemo(() => allList(merged, range, filter, (id) => (proofsByOrder.get(id) || []).length), [merged, range, filter, proofsByOrder]);
 
   useEffect(() => {
+    // Keeps the order search in the address (#order=…) on the TikTok page only, so a
+    // bookmarked or reloaded #/fulfillment address stays on the tracker.
+    if (view !== 'tiktok') return;
     const t = setTimeout(() => {
       const q = query.trim();
-      const url = location.pathname + location.search + (q ? `#order=${encodeURIComponent(q)}` : '');
-      history.replaceState(null, '', url);
+      const hash = q ? `#order=${encodeURIComponent(q)}` : (location.hash.startsWith('#/tiktok') ? location.hash : '');
+      if (hash === location.hash) return;
+      history.replaceState(null, '', location.pathname + location.search + hash);
     }, 300);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [query, view]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
