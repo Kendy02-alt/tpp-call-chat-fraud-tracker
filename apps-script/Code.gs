@@ -25,6 +25,16 @@ var PROOF_TAB = 'Proofs';
 var ACK_TAB = 'ACKNOWLEDGEMENTS';
 var ACK_HEADERS = ['Order ID', 'Acknowledged By', 'Acknowledged At (PHT)', 'Entered By (name on the site)', 'PIN Type'];
 var ACK_PEOPLE = ['Sir Nice', 'Sir Lawrence'];
+// Fulfillment New Orders Tracker.
+// Orders: tab NEW_ORDERS in the tracker sheet, kept current by the hourly Seller Center check (one row per order ID).
+// Sync status: tab NEW_ORDERS_SYNC in the tracker sheet (label in column A, value in column B).
+// Decisions: tab FULFILLMENT_DECISIONS in this workbook, one row per change (history kept; newest row wins).
+var NEW_ORDERS_TAB = 'NEW_ORDERS';
+var NEW_ORDERS_SYNC_TAB = 'NEW_ORDERS_SYNC';
+var WATCHLIST_TAB = 'AFFILIATE_WATCHLIST';
+var DECISION_TAB = 'FULFILLMENT_DECISIONS';
+var DECISION_HEADERS = ['Order ID', 'Fulfillment Decision', 'Reason', 'Decided By (name on the site)', 'Decided At (PHT)', 'PIN Type', 'Previous Decision'];
+var DECISIONS = ['HOLD', 'CANCELED', 'CONFIRM FOR SHIPOUT'];
 var PROOF_FOLDER_NAME = 'TPP Call & Chat Tracker – Proof Videos';
 var PROOF_HEADERS = ['Proof ID', 'Order ID', 'Type', 'File Name', 'Drive File ID', 'Link', 'Note', 'Uploaded By', 'Uploaded At', 'Status'];
 var MAX_UPLOAD_MB = 25;
@@ -67,6 +77,11 @@ function doPost(e) {
     switch (req.action) {
       case 'data':
         return json_({ ok: true, role: role, tracker: readTracker_(), proofs: readProofs_(), bty: readBty_(), report: readReport_(), acks: readAcks_(), loadedAt: new Date().toISOString() });
+      case 'newOrders':
+        return json_({ ok: true, role: role, newOrders: readNewOrders_() });
+      case 'decide': // open to both the viewer and the editor PIN
+        decide_(req, role);
+        return json_({ ok: true, newOrders: readNewOrders_() });
       case 'acknowledge': // open to both the viewer and the editor PIN
         return json_({ ok: true, ack: acknowledge_(req, role), acks: readAcks_() });
       case 'proofs':
@@ -360,6 +375,80 @@ function readAcks_() {
     else delete out[id];
   }
   return out;
+}
+
+/* ---------------- Fulfillment New Orders Tracker ---------------- */
+
+function rowsOf_(sh) {
+  if (!sh || sh.getLastRow() < 1) return [];
+  return sh.getRange(1, 1, sh.getLastRow(), Math.max(1, sh.getLastColumn())).getDisplayValues();
+}
+
+/** Orders (one per ID, last row wins), sync status, watchlist, acknowledgements and decisions with their history. */
+function readNewOrders_() {
+  var tracker = SpreadsheetApp.openById(TRACKER_SPREADSHEET_ID);
+  var rows = rowsOf_(tracker.getSheetByName(NEW_ORDERS_TAB));
+  var head = rows.length ? rows[0] : [];
+  var byId = {};
+  var order = [];
+  for (var i = 1; i < rows.length; i++) {
+    var id = String(rows[i][0]).trim();
+    if (!/^\d{15,}$/.test(id)) continue;
+    if (!byId[id]) order.push(id);
+    byId[id] = rows[i];
+  }
+  var sync = {};
+  rowsOf_(tracker.getSheetByName(NEW_ORDERS_SYNC_TAB)).forEach(function (r) { if (r[0]) sync[String(r[0]).trim()] = r[1]; });
+
+  var ss = SpreadsheetApp.getActive();
+  var watch = rowsOf_(ss.getSheetByName(WATCHLIST_TAB)).slice(1)
+    .filter(function (r) { return r[0] && /^ACTIVE/i.test(String(r[1] || '')); })
+    .map(function (r) { return String(r[0]).trim(); });
+
+  var acks = rowsOf_(ss.getSheetByName(ACK_TAB)).slice(1).filter(function (r) { return byId[String(r[0]).trim()]; })
+    .map(function (r) { return { order_id: String(r[0]).trim(), by: r[1], at: r[2], who: r[3], pin: r[4] }; });
+  var decisions = rowsOf_(ss.getSheetByName(DECISION_TAB)).slice(1).filter(function (r) { return byId[String(r[0]).trim()]; })
+    .map(function (r) { return { order_id: String(r[0]).trim(), decision: r[1], reason: r[2], who: r[3], at: r[4], pin: r[5], previous: r[6] }; });
+
+  return {
+    header: head,
+    orders: order.map(function (id) { return byId[id]; }),
+    sync: sync,
+    watchlist: watch,
+    acks: acks,
+    decisions: decisions,
+    today: Utilities.formatDate(new Date(), 'Asia/Manila', 'M/d/yyyy'),
+    serverTime: Utilities.formatDate(new Date(), 'Asia/Manila', 'yyyy-MM-dd HH:mm') + ' PHT',
+  };
+}
+
+/** Records a fulfillment decision in the tracker only. Nothing is changed in TikTok Seller Center. */
+function decide_(req, role) {
+  var id = String(req.orderId || '').trim();
+  if (!/^\d{15,}$/.test(id)) throw new Error('That order ID is not valid.');
+  var decision = String(req.decision || '').trim().toUpperCase();
+  if (decision && DECISIONS.indexOf(decision) < 0) throw new Error('Choose HOLD, CANCELED or CONFIRM FOR SHIPOUT.');
+  var reason = String(req.reason || '').trim().slice(0, 500);
+  if (decision === 'CANCELED' && !reason) throw new Error('A cancellation reason is required.');
+  var name = String(req.name || '').trim().slice(0, 60);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = SpreadsheetApp.getActive().getSheetByName(DECISION_TAB);
+    if (!sh) {
+      sh = SpreadsheetApp.getActive().insertSheet(DECISION_TAB);
+      sh.getRange(1, 1, 1, DECISION_HEADERS.length).setValues([DECISION_HEADERS]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      sh.getRange('A:A').setNumberFormat('@');
+    }
+    var prev = '';
+    var rows = rowsOf_(sh);
+    for (var i = rows.length - 1; i >= 1; i--) { if (String(rows[i][0]).trim() === id) { prev = rows[i][1]; break; } }
+    var at = Utilities.formatDate(new Date(), 'Asia/Manila', 'yyyy-MM-dd HH:mm') + ' PHT';
+    sh.appendRow([id, decision, reason, name, at, role === 'edit' ? 'Editor' : 'Viewer', prev]);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ---------------- writes (all into this workbook / the proof folder) ---------------- */
